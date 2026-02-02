@@ -1,0 +1,55 @@
+from beanie import Document, Link
+from pydantic import BaseModel
+from pymongo import IndexModel, ASCENDING
+from typing import List, Optional
+from enum import Enum
+from ...common.models.store import Store
+
+class MenuCategories(Document):
+    name : str
+    class settings:
+        indexes = [
+            IndexModel([("name", ASCENDING)], unique=True)
+        ]
+class SpiceLevel(str, Enum):
+    NONE = "none"
+    MILD = "mild"
+    MEDIUM = "medium"
+    HOT = "hot"
+
+class MenuItem(Document):
+    store: Link[Store]
+    name : str
+    description : str
+    category : Link[MenuCategories]
+    is_veg : bool = True
+    is_contains_egg : bool = False
+    spice_level : SpiceLevel = SpiceLevel.NONE
+    images : Optional[List[str]] = []
+    is_available : bool = True
+    tax_rate : float = 0.0
+    rating : float = 0.0
+    reviews_count : int = 0
+
+class MenuAddon(BaseModel):
+    name : str
+    price : float
+    is_veg : bool = True
+    is_contains_egg : bool = False
+
+class MenuAddonGroup(BaseModel):
+    name : str
+    min : int = 0
+    max : int = 0
+    addons : List[MenuAddon] = []
+
+class MenuItemVariant(Document):
+    menu_item: Link[MenuItem]
+    name : str
+    price : float
+    discount_price : float = 0.0
+    calories : int = 0
+    preparation_time: int = 15
+    in_stock: bool = True
+    addon_groups : Optional[List[MenuAddonGroup]] = []
+

@@ -1,0 +1,68 @@
+from beanie import Document
+from pydantic import Field
+from enum import Enum
+
+class Counters(Document):
+    id: str = Field(default="global_counters", alias="_id")
+    
+    user_counter: int = 0
+    delivery_partner_counter: int = 0
+    order_counter: int = 0
+    restaurant_counter: int = 0
+    grocery_store_counter: int = 0
+    medicine_store_counter: int = 0
+    parcel_order_counter: int = 0
+
+    class Settings:
+        name = "global_counters"
+
+    @classmethod
+    async def get_instance(cls):
+        """Helper to get the counters, creating it if it doesn't exist."""
+        doc = await cls.get("global_counters")
+        if not doc:
+            doc = cls(id="global_counters")
+            await doc.insert()
+        return doc
+    
+class DeliveryModel(str, Enum):
+    MARKETPLACE= 'market_place'
+    INVENTORY= 'inventory'
+
+class Config(Document):
+    id: str = Field(default="global_config", alias="_id")
+    food_delivery_model: DeliveryModel = DeliveryModel.MARKETPLACE
+
+    take_away_allowed: bool = True
+    table_booking_allowed: bool = True
+    
+    theme: str = "#00796B"
+
+    @classmethod
+    async def get_instance(cls) -> "Config":
+        config = await cls.get("global_config")
+        if config:
+            return config
+        new_config = cls(id="global_config")
+        await new_config.insert()
+        return new_config
+ 
+class Counters(Document):
+    id: str = Field(default="global_counters", alias="_id")
+    
+    user_counter: int = 0
+    delivery_partner_counter: int = 0
+    order_counter: int = 0
+    restaurant_counter: int = 0
+
+    class Settings:
+        name = "global_counters"
+
+    @classmethod
+    async def get_instance(cls):
+        """Helper to get the counters, creating it if it doesn't exist."""
+        doc = await cls.get("global_counters")
+        if not doc:
+            doc = cls(id="global_counters")
+            await doc.insert()
+        return doc

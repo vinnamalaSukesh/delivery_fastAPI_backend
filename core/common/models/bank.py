@@ -1,0 +1,25 @@
+from beanie import Document, Link
+from datetime import datetime
+from enum import Enum
+from .auth import User
+
+class AccountType(str, Enum):
+    SAVINGS = "savings"
+    CURRENT = "current"
+
+class BankDetails(Document):    
+    account_holder_name: str
+    account_number: str
+    bank_name: str
+    branch_name: str
+    ifsc_code: str 
+    
+    account_type: AccountType = AccountType.SAVINGS
+    upi_id: str
+
+    is_verified: bool = False
+    verified_at: datetime
+    verified_by: Link[User]
+
+    created_at: datetime
+    updated_at: datetime

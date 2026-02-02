@@ -1,0 +1,40 @@
+from fastapi import APIRouter
+from ...models.auth import User, Region
+from beanie.operators import In
+from bson import DBRef
+from beanie import PydanticObjectId
+
+router = APIRouter()
+@router.get('/admins')
+async def get_admins():
+    admins = await User.find_many(In(User.roles, ['admin'])).to_list()
+    admin_list = [{"id": str(admin.id), "name": admin.name, "phone": admin.phone, "email": admin.email} for admin in admins]
+    return admin_list
+
+@router.get('/regions')
+async def get_regions():
+    regions = await Region.find_all().to_list()
+    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "pincodes": region.pincodes, "admins": region.admins, "is_active": region.is_active} for region in regions]
+    for region in region_list:
+        admin_names = []
+        for admin in region['admins']:
+            admin = await User.find_one(User.id == admin.ref.id)
+            if admin:
+                admin_names.append(admin.name)
+        region['admins'] = admin_names
+    return region_list
+
+@router.get('/regions/{admin_id}')
+async def get_regions_by_admin(admin_id: str):
+    
+    regions = await Region.find_many(In(Region.admins, [DBRef('users', PydanticObjectId(admin_id))])).to_list()
+    print(f"Found regions: {regions}")
+    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "pincodes": region.pincodes, "admins": region.admins, "is_active": region.is_active} for region in regions]
+    for region in region_list:
+        admin_names = []
+        for admin in region['admins']:
+            admin = await User.find_one(User.id == admin.ref.id)
+            if admin:
+                admin_names.append(admin.name)
+        region['admins'] = admin_names
+    return region_list

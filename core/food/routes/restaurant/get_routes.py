@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, Body
-from core.food.models.restaurant import Restaurant, RestaurantUserLinks
+# from core.food.models.restaurant import Restaurant, RestaurantUserLinks
 from core.common.models.auth import Role
 from typing import Optional
+from core.services.http import UnauthorizedError
 from ....common.models.store import Store
 from ....common.models.bank import BankDetails
 from ....common.models.auth import Region
-from ...models.restaurant import Restaurant, RestaurantLegalInfo, RestaurantFilters
+from ...models.restaurant import Restaurant
 from ....services.jwt import getCurrentUserId
 from beanie.operators import In
 from bson import DBRef
@@ -16,157 +17,121 @@ router = APIRouter()
 class Filters(BaseModel):
     offset: int | None = 0
     limit: int | None = 20
-    is_pure_veg: bool | None = None
+    is_veg: bool | None = None
     status: str | None = None
     allow_table_booking: bool | None = None
     allow_take_away: bool | None = None
     latitude: float | None = None
     longitude: float | None = None
-@router.post('/restaurants')
-async def get_restaurants(user = Depends(getCurrentUserId), filters: Optional[Filters] = Body(...)):
-    if not user:
-        return UnboundLocalError("Unauthorized Access")
+    type: str | None = None
+    is_open: bool | None = None
+@router.post('/restaurants/{role}')
+async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...), user = Depends(getCurrentUserId)):
+    if not user and role in [Role.SELLER, Role.ADMIN]:
+        return UnauthorizedError("Unauthorized Access")
     
-    stores_map = {}
     restaurants = []
+    if role == Role.SELLER:
+        restaurants= await Restaurant.find_many(Restaurant.owner == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
 
-    if user and Role.SELLER in user['roles']:
-        stores = await RestaurantUserLinks.find_many(RestaurantUserLinks.user == DBRef('users', PydanticObjectId(user['id'])), RestaurantUserLinks.role == Role.SELLER).to_list()
-        store_ids = [store.store.ref.id for store in stores]
-        stores = await Store.find_many(In(Store.id, store_ids)).to_list()
-        restaurants = await Restaurant.find_many(In(Restaurant.store, [DBRef('Store', store_id) for store_id in store_ids])).to_list()
-        stores_map = {str(store.id): store for store in stores}
-
-    elif user and Role.ADMIN in user['roles']:
+    elif role == Role.ADMIN:
         regions = await Region.find_many(In(Region.admins, [DBRef('users', PydanticObjectId(user['id']))])).to_list()
         region_ids = [DBRef('regions', PydanticObjectId(region.id)) for region in regions]
         
         search_criteria = []
         if filters.status is not None:
-            search_criteria.append(RestaurantFilters.status == filters.status)
-        if filters.is_pure_veg is not None:
-            search_criteria.append(RestaurantFilters.is_pure_veg == filters.is_pure_veg)
-        if filters.allow_table_booking is not None:
-            search_criteria.append(RestaurantFilters.allow_table_booking == filters.allow_table_booking)
-        if filters.allow_take_away is not None:
-            search_criteria.append(RestaurantFilters.allow_take_away == filters.allow_take_away)
-        search_criteria.append(In(RestaurantFilters.region, region_ids))
+            search_criteria.append(Restaurant.status == filters.status)
+        if filters.is_pure_veg:
+            search_criteria.append(Restaurant.is_pure_veg == filters.is_pure_veg)
+        if filters.allow_table_booking:
+            search_criteria.append(Restaurant.allow_table_booking == filters.allow_table_booking)
+        if filters.allow_take_away:
+            search_criteria.append(Restaurant.allow_take_away == filters.allow_take_away)
+        if filters.is_open:
+            search_criteria.append(Restaurant.is_open == filters.is_open)
+        search_criteria.append(In(Restaurant.region, region_ids))
 
-        filtered_restaurants = await RestaurantFilters.find_many(*search_criteria).skip(filters.offset).limit(filters.limit).to_list()
-        
-        restaurant_ids = [fr.restaurant.ref.id for fr in filtered_restaurants]
-        store_ids = [fr.store.ref.id for fr in filtered_restaurants]
-        stores = await Store.find_many(In(Store.id, store_ids)).to_list()
-        restaurants = await Restaurant.find_many(In(Restaurant.id, restaurant_ids)).to_list()
-        stores_map = {str(store.id): store for store in stores}
+        restaurants = await Restaurant.find_many(*search_criteria).skip(filters.offset).limit(filters.limit).to_list()
     
     #for public users
-    else:
+    elif(role == Role.CUSTOMER or role == ''):
         search_criteria = []
-        if filters.is_pure_veg is not None:
-            search_criteria.append(RestaurantFilters.is_pure_veg == filters.is_pure_veg)
-        if filters.allow_table_booking is not None:
-            search_criteria.append(RestaurantFilters.allow_table_booking == filters.allow_table_booking)
-        if filters.allow_take_away is not None:
-            search_criteria.append(RestaurantFilters.allow_take_away == filters.allow_take_away)
-        search_criteria.append(RestaurantFilters.status == 'approved')
+        if filters.is_veg:
+            search_criteria.append(Restaurant.is_pure_veg == filters.is_veg)
+        if filters.allow_table_booking:
+            search_criteria.append(Restaurant.allow_table_booking == filters.allow_table_booking)
+        if filters.allow_take_away:
+            search_criteria.append(Restaurant.allow_take_away == filters.allow_take_away)
+        search_criteria.append(Restaurant.status == 'approved')
+        if filters.type and filters.type != 'all':
+            if filters.type == 'takeaway':
+                search_criteria.append(Restaurant.allow_take_away == True)
+            elif filters.type == 'reservation':
+                search_criteria.append(Restaurant.allow_table_booking == True)
+        if filters.is_open:
+            search_criteria.append(Restaurant.is_open == filters.is_open)
         if filters.latitude is not None and filters.longitude is not None:
             search_criteria.append({
                 "location_coordinates": {
                     "$near": {
                         "$geometry": {
                             "type": "Point",
-                            "coordinates": [filters.longitude, filters.latitude]
+                            "coordinates": [filters.latitude, filters.longitude]
                         },
                         "$maxDistance": 5000
                     }
                 }
             })
-        filtered_restaurants = await RestaurantFilters.find_many(*search_criteria).skip(filters.offset).limit(filters.limit).to_list()
-        restaurant_ids = [fr.restaurant.ref.id for fr in filtered_restaurants]
-        store_ids = [fr.store.ref.id for fr in filtered_restaurants]
-        stores = await Store.find_many(In(Store.id, store_ids)).to_list()
-        restaurants = await Restaurant.find_many(In(Restaurant.id, restaurant_ids)).to_list()
-        stores_map = {str(store.id): store for store in stores}
+        print(f'search_criteria: {search_criteria}')
+        restaurants = await Restaurant.find_many(*search_criteria).skip(filters.offset).limit(filters.limit).to_list()
 
-        data = []
-        for restaurant in restaurants:
-            store = stores_map.get(str(restaurant.store.ref.id))
-            legal_info = await RestaurantLegalInfo.get(restaurant.legal_info.ref.id)
-            if store:
-                data.append({
-                    'restaurant_id': str(restaurant.id),
-                    'store_id': str(store.id),
-                    'name': restaurant.name,
-                    'description': restaurant.description,
-                    'contact_no': store.contact_no,
-                    'is_pure_veg': restaurant.is_pure_veg,
-                    'full_address': store.full_address,
-                    'region_id': str(store.region.ref.id),
-                    'allow_table_booking': restaurant.allow_table_booking,
-                    'allow_take_away': restaurant.allow_take_away,
-                    'commision_rate': legal_info.commission_rate,
-                    'is_open': store.is_open,
-                    'status': store.status,
-                    'rating': restaurant.rating,
-                    'review_count': restaurant.review_count,
-                    'images': [restaurant.cover_image] + [img for img in restaurant.food_images + restaurant.interior_images],
-                })
-        return data
-    
     data = []
     for restaurant in restaurants:
-        store = stores_map.get(str(restaurant.store.ref.id))
-        legal_info = await RestaurantLegalInfo.get(restaurant.legal_info.ref.id)
-        if store:
+        if restaurant:
             data.append({
                 'restaurant_id': str(restaurant.id),
-                'store_id': str(store.id),
                 'name': restaurant.name,
                 'description': restaurant.description,
-                'contact_no': store.contact_no,
+                'contact_no': restaurant.contact_no,
                 'is_pure_veg': restaurant.is_pure_veg,
-                'full_address': store.full_address,
-                'region_id': str(store.region.ref.id),
+                'full_address': restaurant.full_address,
+                'region_id': str(restaurant.region.ref.id),
                 'allow_table_booking': restaurant.allow_table_booking,
                 'allow_take_away': restaurant.allow_take_away,
-                'commision_rate': legal_info.commission_rate,
-                'is_open': store.is_open,
-                'status': store.status,
+                'commision_rate': restaurant.commission_rate,
+                'location_coordinates': restaurant.location_coordinates if restaurant else None,
+                'is_open': restaurant.is_open,
+                'status': restaurant.status,
                 'rating': restaurant.rating,
                 'review_count': restaurant.review_count,
-                'cover_image': restaurant.cover_image
+                'images': [restaurant.cover_image] + [img for img in restaurant.food_images + restaurant.interior_images],
             })
     return data
 
-@router.get('/{restaurant_id}')
+@router.get('/restaurant/{restaurant_id}')
 async def get_restaurant(restaurant_id: str):
     restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
     if not restaurant:
         return None
     
-    store = await Store.get(restaurant.store.ref.id)
-    restaurant_filters = await RestaurantFilters.find_one(RestaurantFilters.restaurant == DBRef('Restaurant', PydanticObjectId(restaurant_id)))
-    legalInfo = await RestaurantLegalInfo.get(restaurant.legal_info.ref.id)
     bankDetails = await BankDetails.get(restaurant.bank_details.ref.id)
     return {
         'restaurant_id': str(restaurant.id),
-        'store_id': str(store.id),
-        'store_code': store.store_code,
-        'full_address': store.full_address,
-        'landmark': store.landmark,
-        'city': store.city,
-        'state': store.state,
-        'pincode': store.pincode,
-        'google_maps_link': store.google_maps_link,
-        'location_coordinates': restaurant_filters.location_coordinates if restaurant_filters else None,
-        'contact_no': store.contact_no,
-        'opening_time': store.opening_time,
-        'closing_time': store.closing_time,
-        'operating_days': store.operating_days,
-        'is_open': store.is_open,
-        'status': store.status,
-        'region': str(store.region.ref.id),
+        'store_code': restaurant.store_code,
+        'full_address': restaurant.full_address,
+        'landmark': restaurant.landmark,
+        'city': restaurant.city,
+        'state': restaurant.state,
+        'pincode': restaurant.pincode,
+        'google_maps_link': restaurant.google_maps_link,
+        'location_coordinates': restaurant.location_coordinates if restaurant else None,
+        'contact_no': restaurant.contact_no,
+        'opening_time': restaurant.opening_time,
+        'closing_time': restaurant.closing_time,
+        'operating_days': restaurant.operating_days,
+        'is_open': restaurant.is_open,
+        'status': restaurant.status,
+        'region': str(restaurant.region.ref.id),
 
         'name': restaurant.name,
         'description': restaurant.description,
@@ -182,17 +147,17 @@ async def get_restaurant(restaurant_id: str):
         'kitchen_images': restaurant.kitchen_images,
         'interior_images': restaurant.interior_images,
         'food_images': restaurant.food_images,
-        'status': store.status,
+        'status': restaurant.status,
         'rating': restaurant.rating,
         'review_count': restaurant.review_count,
         'allow_table_booking': restaurant.allow_table_booking,
-        'allow_take_away': restaurant_filters.allow_take_away,
+        'allow_take_away': restaurant.allow_take_away,
         'tables_for_booking': restaurant.tables_for_booking,
 
-        'fssai_number': legalInfo.fssai_number,
-        'fssai_certificate': legalInfo.fssai_certificate,
-        'gst_number': legalInfo.gst_number,
-        'commission_rate': legalInfo.commission_rate,
+        'fssai_number': restaurant.fssai_number,
+        'fssai_certificate': restaurant.fssai_certificate,
+        'gst_number': restaurant.gst_number,
+        'commission_rate': restaurant.commission_rate,
 
         'account_holder_name': bankDetails.account_holder_name,
         'account_number': bankDetails.account_number,

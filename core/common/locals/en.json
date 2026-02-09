@@ -1,0 +1,5 @@
+{
+  "login_success": "Logged in successfully",
+  "user_not_found": "No user found with this email",
+  "welcome_msg": "Hello {{name}}, welcome back!"
+}

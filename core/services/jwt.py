@@ -70,7 +70,8 @@ async def getCurrentUserId(request: Request):
     if not token:
         return None
     payload = verify_access_token(token)
-    print(f"Payload from token: {payload}")
+    if not payload:
+        return None
     user = await User.get(PydanticObjectId(payload.get("id"))) if payload else None
     if user:
         user.last_login = datetime.utcnow()

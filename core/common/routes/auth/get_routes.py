@@ -18,8 +18,9 @@ class ProfileResponseModel(BaseModel):
 @router.post('/login')
 async def login(payload: LoginPayload):
     user = await User.find_one(User.email == payload.email)
+    
     if not user:
-        return {"error": "Invalid email"}
+        return UnauthorizedError('User not found')
     if not bcrypt.checkpw(payload.password.encode('utf-8'), user.hashed_password.encode('utf-8')):
         return {"error": "Invalid password"}
     access_token = create_access_token(data={"id": str(user.id), "roles": user.roles})
@@ -27,6 +28,7 @@ async def login(payload: LoginPayload):
     response = JSONResponse(content={"message": "Login successful"})
     response.set_cookie(key="access_token", value=access_token, httponly=True)
     response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
+    print(f'Access token: {access_token}, Refresh token: {refresh_token}')
     return response
 
 @router.get("/profile")
@@ -47,7 +49,8 @@ async def get_profile(user = Depends(getCurrentUserId)):
 @router.get("/refresh-token")
 async def refresh_token(request: Request):
     token = request.cookies.get("refresh_token")
-    print("Refresh token:", token)
+    if not token:
+        return {"error": "Refresh token missing"}
     user = verify_refresh_token(token)
     if not user:
         return {"error": "Invalid refresh token"}

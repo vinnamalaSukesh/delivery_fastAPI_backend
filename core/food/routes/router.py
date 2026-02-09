@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-router = APIRouter(prefix="/restaurant", tags=["restaurant"])
+router = APIRouter(prefix="/food", tags=["restaurant"])
 
 from .restaurant.create_update_routes import router as create_update_router
 from .restaurant.get_routes import router as get_router

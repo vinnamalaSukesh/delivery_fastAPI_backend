@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
-from datetime import datetime
+from datetime import datetime, timezone
 from redis.asyncio import Redis
 from twilio.rest import Client
 
@@ -66,6 +66,10 @@ async def verify_otp(payload: OTPVerify, request: Request):
     if stored_otp != input_otp:
         raise ConflictError('Otp not match!')
     # await redis_client.delete(redis_key)
+    user = await User.find_one({ "phone": phone })
+    if not user:
+        user = User( phone=phone, roles=[Role.CUSTOMER],is_active=True, created_at=datetime.now(timezone.utc) )
+        await user.insert()
     return {"message": "OTP verified successfully."}
     # user = await User.find_one({ "phone": phone })
     # if not user:

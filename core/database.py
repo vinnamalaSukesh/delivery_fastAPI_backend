@@ -13,9 +13,9 @@ from logging import getLogger
 logger = getLogger(__name__)
 
 client = None
-MODELS = [User, Store, Config, Region, BankDetails,
-         Restaurant, RestaurantLegalInfo, RestaurantLegalInfo, RestaurantFilters, RestaurantUserLinks,
-         MenuCategories, MenuItem, MenuItemVariant]
+MODELS = [User, Config, Region, BankDetails,
+         Restaurant,
+         GlobalMenu, MenuCategories, MenuItem]
 
 async def init_db():
     try:

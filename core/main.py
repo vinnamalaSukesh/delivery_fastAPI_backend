@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import init_db
@@ -11,15 +11,20 @@ import firebase_admin
 from firebase_admin import credentials, db, initialize_app
 import time
 import os
+from .utils import translator
+from typing import Optional
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
 key_path = os.path.join(BASE_DIR, "firebase_key.json")
-
 cred = credentials.Certificate(key_path)
 initialize_app(cred, {
     'databaseURL': 'https://delivery-220d5-default-rtdb.asia-southeast1.firebasedatabase.app/'
 })
+
+def get_lang(accept_language: Optional[str] = Header(None)):
+    if not accept_language:
+        return "ar"
+    return accept_language.split(",")[0][:2]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -51,3 +56,8 @@ counter = 0
 @app.get('/')
 async def welcome():
     return {"message": "Welcome to the FastAPI application!"}
+
+@app.get("/{name}")
+async def welcome(name: str, lang: str = Depends(get_lang)):
+    msg = translator.t("welcome_msg", lang=lang, name=name)
+    return {"message": msg}

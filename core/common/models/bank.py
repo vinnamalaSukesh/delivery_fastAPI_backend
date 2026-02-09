@@ -18,7 +18,7 @@ class BankDetails(Document):
     upi_id: str
 
     is_verified: bool = False
-    verified_at: datetime
+    verified_at: datetime | None = None
     verified_by: Link[User]
 
     created_at: datetime

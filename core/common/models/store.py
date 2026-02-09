@@ -1,17 +1,15 @@
-from beanie import Document, Link
+from beanie import Link
 from enum import Enum
 from typing import List
 from pymongo import IndexModel
-from .auth import Region
-
+from .auth import Region, User
+from pydantic import BaseModel
 class VerificationStatus(str, Enum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
-
-class Store(Document):
+class Store(BaseModel):
     store_code: str
-    type: str
     full_address: str
     landmark: str
     city: str
@@ -22,13 +20,10 @@ class Store(Document):
     opening_time: str
     closing_time: str
     operating_days: List[str]
+    location_coordinates: List[float]
     is_open: bool = False
     status: VerificationStatus
     region: Link[Region]
-    
+    owner: Link[User]
     class settings:
         name = "stores"
-        indexes = [
-            IndexModel("store_code", unique=True),
-            IndexModel("region"),
-        ]

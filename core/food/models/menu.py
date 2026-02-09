@@ -3,8 +3,8 @@ from pydantic import BaseModel
 from pymongo import IndexModel, ASCENDING
 from typing import List, Optional
 from enum import Enum
-from ...common.models.store import Store
-
+from ...common.models.auth import User
+from .restaurant import Restaurant
 class MenuCategories(Document):
     name : str
     class settings:
@@ -17,20 +17,16 @@ class SpiceLevel(str, Enum):
     MEDIUM = "medium"
     HOT = "hot"
 
-class MenuItem(Document):
-    store: Link[Store]
+class GlobalMenu(Document):
+    owner: Link[User]
     name : str
-    description : str
-    category : Link[MenuCategories]
+    description : Optional[str] = ""
+    category: Link[MenuCategories]
     is_veg : bool = True
     is_contains_egg : bool = False
     spice_level : SpiceLevel = SpiceLevel.NONE
     images : Optional[List[str]] = []
-    is_available : bool = True
     tax_rate : float = 0.0
-    rating : float = 0.0
-    reviews_count : int = 0
-
 class MenuAddon(BaseModel):
     name : str
     price : float
@@ -43,8 +39,7 @@ class MenuAddonGroup(BaseModel):
     max : int = 0
     addons : List[MenuAddon] = []
 
-class MenuItemVariant(Document):
-    menu_item: Link[MenuItem]
+class MenuItemVariant(BaseModel):
     name : str
     price : float
     discount_price : float = 0.0
@@ -52,4 +47,23 @@ class MenuItemVariant(Document):
     preparation_time: int = 15
     in_stock: bool = True
     addon_groups : Optional[List[MenuAddonGroup]] = []
+class MenuItem(Document):
+    restaurant: Link[Restaurant]
+    global_menu: Optional[Link[GlobalMenu]] = None
+    name : str
+    description : str
+    category : Link[MenuCategories]
+    is_veg : bool = True
+    is_contains_egg : bool = False
+    spice_level : SpiceLevel = SpiceLevel.NONE
+    images : Optional[List[str]] = []
+    variants : List[MenuItemVariant] = []
+    min_price : float = 0.0
+    max_price : float = 0.0
+    has_any_variant_in_stock : bool = True
+    is_available : bool = True
+    tax_rate : float = 0.0
+    rating : float = 0.0
+    reviews_count : int = 0
+
 

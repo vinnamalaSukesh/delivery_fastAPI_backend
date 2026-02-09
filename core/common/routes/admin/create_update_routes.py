@@ -6,13 +6,16 @@ from ....services.http import *
 from datetime import datetime
 from beanie.operators import In
 import bcrypt
+from beanie import PydanticObjectId
 
 router = APIRouter()
 @router.post('/region')
 async def create_region(region: AddUpdateRegion, user = Depends(getCurrentUserId)):
     if not user or 'super_admin' not in user['roles']:
         return UnauthorizedError("Only super admins can create regions.")
-    users = await User.find_many(In(User.roles, ['admin'])).to_list()
+    admin_ids = [PydanticObjectId(str(id)) for id in region.admins]
+
+    users = await User.find(In(User.id, admin_ids)).to_list()
     if len(users) != len(region.admins):
         return NotFoundError("One or more admin users not found.")
     

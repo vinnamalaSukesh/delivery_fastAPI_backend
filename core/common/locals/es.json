@@ -1,0 +1,5 @@
+{
+  "login_success": "Inicio de sesión exitoso",
+  "user_not_found": "No se encontró ningún usuario con este correo electrónico",
+  "welcome_msg": "Hola {{name}}, ¡bienvenido de nuevo!"
+}

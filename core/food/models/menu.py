@@ -65,5 +65,3 @@ class MenuItem(Document):
     tax_rate : float = 0.0
     rating : float = 0.0
     reviews_count : int = 0
-
-

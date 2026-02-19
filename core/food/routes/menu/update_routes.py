@@ -168,3 +168,4 @@ async def update_menu_item(item_id: str = Path(...), user = Depends(getCurrentUs
     await menu_item.save()
 
     return {"message": "Menu item updated successfully", "menu_item_id": str(menu_item.id)}
+

@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, Body
-# from core.food.models.restaurant import Restaurant, RestaurantUserLinks
-from core.common.models.auth import Role
+from ...models.restaurant import Restaurant
+from ...models.menu import MenuCategories, MenuItem
+from ....common.models.auth import Role
 from typing import Optional
 from core.services.http import UnauthorizedError
+from core.food.models.menu import MenuCategories, MenuItem
 from ....common.models.store import Store
 from ....common.models.bank import BankDetails
 from ....common.models.auth import Region
@@ -17,7 +19,7 @@ router = APIRouter()
 class Filters(BaseModel):
     offset: int | None = 0
     limit: int | None = 20
-    is_veg: bool | None = None
+    is_pure_veg: bool | None = None
     status: str | None = None
     allow_table_booking: bool | None = None
     allow_take_away: bool | None = None
@@ -56,8 +58,8 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
     #for public users
     elif(role == Role.CUSTOMER or role == ''):
         search_criteria = []
-        if filters.is_veg:
-            search_criteria.append(Restaurant.is_pure_veg == filters.is_veg)
+        if filters.is_pure_veg:
+            search_criteria.append(Restaurant.is_pure_veg == filters.is_pure_veg)
         if filters.allow_table_booking:
             search_criteria.append(Restaurant.allow_table_booking == filters.allow_table_booking)
         if filters.allow_take_away:
@@ -76,13 +78,12 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
                     "$near": {
                         "$geometry": {
                             "type": "Point",
-                            "coordinates": [filters.latitude, filters.longitude]
+                            "coordinates": [filters.longitude, filters.latitude]
                         },
                         "$maxDistance": 5000
                     }
                 }
             })
-        print(f'search_criteria: {search_criteria}')
         restaurants = await Restaurant.find_many(*search_criteria).skip(filters.offset).limit(filters.limit).to_list()
 
     data = []
@@ -168,4 +169,69 @@ async def get_restaurant(restaurant_id: str):
         'upi_id': bankDetails.upi_id,
         'bank_verified': bankDetails.is_verified
     }
+
+class SearchFilters(BaseModel):
+    restaurant_offset: int | None = 0
+    restaurant_limit: int | None = 10
+    menu_offset: int | None = 0
+    menu_limit: int | None = 10
+@router.post('/search/{query}')
+async def search_restaurants(query: str, filters: SearchFilters = Body(...)):
+    search_criteria = {
+        "status": "approved",
+        "$or": [
+            {"name": {"$regex": query, "$options": "i"}},
+            {"description": {"$regex": query, "$options": "i"}},
+            {"cuisine_types": {"$regex": query, "$options": "i"}},
+            {"search_tags": {"$regex": query, "$options": "i"}}
+        ]
+    }
+    restaurants = await Restaurant.find_many(search_criteria).skip(filters.restaurant_offset).limit(filters.restaurant_limit).to_list()
+
+    menu_categories = await MenuCategories.find_many({"name": {"$regex": query, "$options": "i"}}).to_list()
+    print(f'menu_categories: {menu_categories}')
+    menu = await MenuItem.find_many({
+        "status": "available",
+        "$or": [
+            {"name": {"$regex": query, "$options": "i"}},
+            {"description": {"$regex": query, "$options": "i"}},
+            {"ingredients": {"$regex": query, "$options": "i"}},
+            {"search_tags": {"$regex": query, "$options": "i"}},
+            {"category": {"$in": [DBRef('MenuCategories', PydanticObjectId(category.id)) for category in menu_categories]}},
+            {"status": "approved"}
+        ]
+    }).skip(filters.menu_offset).limit(filters.menu_limit).to_list()
+
+    data = {
+        "restaurants": [],
+        "menu": []
+    }
+    for restaurant in restaurants:
+        if restaurant:
+            data["restaurants"].append({
+                'restaurant_id': str(restaurant.id),
+                'name': restaurant.name,
+                'description': restaurant.description,
+                'is_pure_veg': restaurant.is_pure_veg,
+                'allow_table_booking': restaurant.allow_table_booking,
+                'allow_take_away': restaurant.allow_take_away,
+                'is_open': restaurant.is_open,
+                'rating': restaurant.rating,
+                'review_count': restaurant.review_count,
+                'image': restaurant.cover_image,
+            })
+    for item in menu:
+        if item:
+            data["menu"].append({
+                'menu_item_id': str(item.id),
+                'restaurant_id': str(item.restaurant.ref.id),
+                'name': item.name,
+                'is_veg': item.is_veg,
+                'is_contains_egg': item.is_contains_egg,
+                'images': item.images,
+                'is_available': item.is_available and item.has_any_variant_in_stock,
+                'rating': item.rating,
+                'reviews_count': item.reviews_count
+            })    
+    return data
 

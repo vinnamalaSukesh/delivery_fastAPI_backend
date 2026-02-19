@@ -71,13 +71,29 @@ async def verify_otp(payload: OTPVerify, request: Request):
         user = User( phone=phone, roles=[Role.CUSTOMER],is_active=True, created_at=datetime.now(timezone.utc) )
         await user.insert()
     return {"message": "OTP verified successfully."}
-    # user = await User.find_one({ "phone": phone })
-    # if not user:
-    #     user = User( phone=phone, roles=[Role.CUSTOMER],is_active=True, created_at=datetime.utcnow() )
-    #     await user.insert()
-    # access_token = create_access_token({"id": str(user.id), "roles": [role.value for role in user.roles]})
-    # refresh_token = create_refresh_token({"id": str(user.id), "roles": [role.value for role in user.roles]})
-    # response = JSONResponse(content={"message": "OTP verified successfully.", "user_id": str(user.id)})
-    # response.set_cookie(key="access_token", value=access_token, httponly=True)
-    # response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
-    # return response
+
+@router.post('/customer/verify-otp')
+async def verify_otp_and_login(payload: OTPVerify, request: Request):
+    phone = payload.phone_number
+    input_otp = payload.otp_code
+    redis_key = f"otp:{phone}"
+
+    redis_client: Redis = request.app.state.redis
+    stored_otp = await redis_client.get(redis_key)
+    if not stored_otp:
+        return NotFoundError('Otp not found to the specified phone no:')
+    if stored_otp != input_otp:
+        raise ConflictError('Otp not match!')
+    # await redis_client.delete(redis_key)
+    user = await User.find_one({ "phone": phone })
+    if not user:
+        user = User( phone=phone, roles=[Role.CUSTOMER],is_active=True, created_at=datetime.now(timezone.utc) )
+        await user.insert()
+    access_token = create_access_token({"id": str(user.id)})
+    refresh_token = create_refresh_token({"id": str(user.id)})
+    response = JSONResponse(content={"message": "OTP verified successfully.", "user_id": str(user.id)})
+    
+    response.set_cookie(key="access_token", value=access_token, httponly=True)
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
+    
+    return response

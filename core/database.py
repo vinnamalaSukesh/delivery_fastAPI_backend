@@ -7,6 +7,7 @@ from .common.models.store import *
 from .food.models.restaurant import *
 from .food.models.menu import *
 from .common.models.bank import *
+from .common.models.cart import *
 
 from logging import getLogger
 
@@ -15,7 +16,9 @@ logger = getLogger(__name__)
 client = None
 MODELS = [User, Config, Region, BankDetails,
          Restaurant,
-         GlobalMenu, MenuCategories, MenuItem]
+         GlobalMenu, MenuCategories, MenuItem,
+         Cart
+        ]
 
 async def init_db():
     try:

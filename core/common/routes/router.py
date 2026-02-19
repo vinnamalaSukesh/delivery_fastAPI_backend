@@ -18,5 +18,12 @@ from .config.update import router as config_update_router
 router.include_router(config_get_router)
 router.include_router(config_update_router)
 
+from .cart.get_routes import router as cart_get_router
+from .cart.update_routes import router as cart_update_router
+cart_router = APIRouter(prefix='/cart', tags=['Cart Operations'])
+cart_router.include_router(cart_get_router)
+cart_router.include_router(cart_update_router)
+router.include_router(cart_router)
+
 router.include_router(auth_router)
 router.include_router(admin_router)

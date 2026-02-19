@@ -28,7 +28,6 @@ async def login(payload: LoginPayload):
     response = JSONResponse(content={"message": "Login successful"})
     response.set_cookie(key="access_token", value=access_token, httponly=True)
     response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
-    print(f'Access token: {access_token}, Refresh token: {refresh_token}')
     return response
 
 @router.get("/profile")
@@ -54,6 +53,8 @@ async def refresh_token(request: Request):
     user = verify_refresh_token(token)
     if not user:
         return {"error": "Invalid refresh token"}
+    if 'roles' not in user:
+        user['roles'] = ['customer']
     access_token = create_access_token(data={"id": str(user['id']), "roles": user['roles']})
     refresh_token = create_refresh_token(data={"id": str(user['id']), "roles": user['roles']})
     response = JSONResponse(content={"message": "Tokens refreshed"})
@@ -83,4 +84,19 @@ async def get_seller_profile(payload: SellerProfileSchema = Body(...), user = De
     del user.is_active
     del user.last_login
     del user.created_at
+    return user
+
+@router.get("/customer/profile")
+async def get_customer_profile(user = Depends(getCurrentUserId)):
+    if not user:
+        return UnauthorizedError('User not authenticated')
+    
+    user = await User.get(user['id'])
+    if not user:
+        return {"error": "User not found"}
+    del user.hashed_password
+    del user.is_active
+    del user.last_login
+    del user.created_at
+    del user.roles
     return user

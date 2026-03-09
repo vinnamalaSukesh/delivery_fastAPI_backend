@@ -13,7 +13,7 @@ async def get_cart(cart_type: CartType, user = Depends(getCurrentUserId)):
     if not user:
         return UnauthorizedError("User not authenticated")
     
-    cart = await Cart.find_one({"user": DBRef("user", PydanticObjectId(user["id"])), "type": cart_type})
+    cart = await Cart.find_one({"user": DBRef("users", PydanticObjectId(user["id"])), "type": cart_type})
     if not cart:
         user = await User.get(PydanticObjectId(user["id"]))
         cart = await Cart(user=user, type=cart_type, items=[]).insert()

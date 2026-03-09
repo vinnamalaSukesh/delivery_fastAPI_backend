@@ -1,4 +1,5 @@
 from beanie import PydanticObjectId
+from beanie.operators import In
 from fastapi import APIRouter, Depends, Request, Body
 from fastapi.responses import JSONResponse
 from ....services.http import UnauthorizedError
@@ -7,8 +8,11 @@ from ....services.jwt import create_access_token, create_refresh_token, getCurre
 from ...models.auth import User
 from pydantic import BaseModel
 import bcrypt
+from ....services.http import *
+from ....food.models.restaurant import Restaurant, StaffRoles
+from ...models.auth import Role
 router = APIRouter()
-
+from bson import DBRef
 class ProfileResponseModel(BaseModel):
     user_id: PydanticObjectId
     name: str
@@ -71,7 +75,6 @@ async def logout():
 
 class SellerProfileSchema(BaseModel):
     phone: str
-
 @router.post('/seller/profile')
 async def get_seller_profile(payload: SellerProfileSchema = Body(...), user = Depends(getCurrentUserId)):
     if not user or 'admin' not in user['roles']:
@@ -100,3 +103,19 @@ async def get_customer_profile(user = Depends(getCurrentUserId)):
     del user.created_at
     del user.roles
     return user
+
+@router.get('/{restaurant_id}/staff')
+async def get_staff(restaurant_id: str, user = Depends(getCurrentUserId)):
+    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF] for role in user['roles']):
+        return UnauthorizedError('You are not authorized to view staff members.')
+    restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
+    if not restaurant:
+        return NotFoundError('Restaurant not found.')
+    is_owner = restaurant.owner.ref.id == user['id']
+    if not is_owner:
+        return UnauthorizedError('You are not authorized to view staff members of this restaurant.')
+    
+    staff = await StaffRoles.find(StaffRoles.store == DBRef("restaurants", PydanticObjectId(restaurant_id))).to_list() 
+    staff_ids = [PydanticObjectId(s.user.ref.id) for s in staff]
+    staff_users = await User.find(In(User.id, staff_ids)).to_list()
+    return staff_users

@@ -4,28 +4,23 @@ from beanie import Document, Link
 from typing import List, Optional
 from pymongo import IndexModel, ASCENDING
 from pydantic import BaseModel
-
 class Role(str, Enum):
-    SUPER_ADMIN = 'super_admin'
-    ADMIN = "admin"
-    SELLER = "seller"
-    CUSTOMER = "customer"
-    WAITER = "waiter"
-    DELIVERY_PERSON = "delivery_person"
+    SUPER_ADMIN = 'super_admin' #Owner of the app will see dashboards of all regions and manage them
+    ADMIN = "admin"  #Manger assigned to specific region will see dashboard of that region and manage it
+    SELLER = "seller" #Store owner in marketplace model will see dashboard of their store and manage it
+    STORE_MANAGER = 'store_manager' #Manager assigned to specific store in marketplace model will see dashboard of that store and manage it
+    STAFF = "staff" #Staff assigned to specific store, will see orders of that store and manage orders etc.
+    CUSTOMER = "customer" #Customers
+    DELIVERY_PERSON = "delivery_person" #Delivery person in delivery model will see dashboard of their deliveries and manage it, also can see earnings and payout details
 
-    STORE_MANAGER = 'store_manager'
-    PICKER = "picker"
-    PACKER = "packer"
-    DISPATCHER = 'dispatcher'
-    PHARMACIST = "pharmacist"
-    SUPER_AGENT = 'super_agent'
-
+    PICKER = "picker" #for inventory model, person responsible for picking items from warehouse
+    PACKER = "packer" #for inventory model, person responsible for packing items in warehouse
+    DISPATCHER = 'dispatcher' #for inventory model, person responsible for dispatching items from warehouse
+    PHARMACIST = "pharmacist" #for inventory model, person responsible for managing medicines in pharmacy warehouse
 class BackgroundVerifyStatus(str, Enum):
     PENDING = "pending"
     VERIFIED = "verified"
     REJECTED = "rejected"
-
-
 class User(Document):
     name: Optional[str] = None
     email: Optional[str] = None
@@ -39,8 +34,8 @@ class User(Document):
     class Settings:
         name = "users"
         indexes = [
-            IndexModel("email", unique=True, sparse=True),
-            IndexModel("phone", unique=True),
+            IndexModel([("email", ASCENDING)], unique=True, sparse=True),
+            IndexModel([("phone", ASCENDING)], unique=True),
         ]
 
 class Region(Document):
@@ -53,17 +48,16 @@ class Region(Document):
     class Settings:
         name = "regions"
         indexes = [
-            IndexModel("code", unique=True),
+            IndexModel([("code", ASCENDING)], unique=True),
         ]
         
-class AssestDetails(BaseModel):
+class AssetDetails(BaseModel):
     asset_name: str
     quantity: int
     asset_id: str
     issued_date: datetime
     status: str       
     deposit_amount: float  
-    asset_name: str
 
 class DeliveryPartner(Document):
     user: Link[User]
@@ -76,9 +70,9 @@ class DeliveryPartner(Document):
     vehicle_type: str
     vehicle_number: str
     vehicle_model: Optional[str] = None
-    asset_details: Optional[List[AssestDetails]] = None
-    driving_liscence_number: str
-    driving_liscence: str
+    asset_details: Optional[List[AssetDetails]] = None
+    driving_license_number: str
+    driving_license: str
     floating_cash: Optional[float] = 0.0
     today_earnings: Optional[float] = 0.0
     payout_frequency: Optional[str] = "weekly"
@@ -93,8 +87,7 @@ class DeliveryPartner(Document):
     class Settings:
         name = "delivery_partners"
         indexes = [
-            IndexModel("partner", unique=True),
-            IndexModel("city"),
-            IndexModel("availability"),
+            IndexModel([("partner", ASCENDING)], unique=True),
+            IndexModel([("city", ASCENDING)]),
+            IndexModel([("availability", ASCENDING)]),
         ]
-

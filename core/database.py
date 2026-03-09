@@ -8,16 +8,19 @@ from .food.models.restaurant import *
 from .food.models.menu import *
 from .common.models.bank import *
 from .common.models.cart import *
+from .common.models.order import *
+from .common.models.address import *
+from .common.models.review import *
 
 from logging import getLogger
 
 logger = getLogger(__name__)
 
 client = None
-MODELS = [User, Config, Region, BankDetails,
-         Restaurant,
-         GlobalMenu, MenuCategories, MenuItem,
-         Cart
+MODELS = [User, Config, Region, BankDetails, Address,
+         Restaurant, StaffRoles,
+         GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
+         Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review
         ]
 
 async def init_db():

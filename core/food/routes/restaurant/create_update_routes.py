@@ -23,12 +23,17 @@ router = APIRouter()
 async def create_seller(seller: RegisterAdminPayload, user=Depends(getCurrentUserId)):
     if not user or Role.ADMIN not in user['roles']:
         return UnauthorizedError('Unauthorized Access')
+    
     existing_user = await User.find_one(User.phone == seller.phone)
     if not existing_user:
         return NotFoundError("User not found")
     existing_user.name = seller.name
     existing_user.email = seller.email
-    existing_user.roles.append(Role.SELLER)
+    if Role.SELLER == seller.role:
+        existing_user.roles.append(Role.SELLER)
+    elif Role.STORE_MANAGER == seller.role:
+        existing_user.roles.append(Role.STORE_MANAGER)
+
     existing_user.hashed_password = bcrypt.hashpw(seller.password.encode('utf-8'), bcrypt.gensalt())
     await existing_user.save()
     return {"message": "Seller created successfully", "user_id": str(existing_user.id)}
@@ -187,16 +192,15 @@ async def update_restaurant_details(restaurant_id: str, payload: UpdateRestauran
 
     return {"message": "Restaurant details updated successfully", "restaurant_id": str(restaurant.id)}
     
-@router.put('/restaurant/{restaurant_id}/toggle-open')
+@router.post('/restaurant/{restaurant_id}/toggle-open')
 async def toggle_restaurant_open_status(restaurant_id: str, user=Depends(getCurrentUserId)):
-    if not user or Role.SELLER not in user['roles']:
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
         return UnauthorizedError('Unauthorized Access')
-
+    print(restaurant_id)
     restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id), Restaurant.owner == DBRef('users', PydanticObjectId(user['id'])))
     if not restaurant:
         return NotFoundError("Restaurant not found")
         
     restaurant.is_open = not restaurant.is_open
     await restaurant.save()
-    
     return {"message": "Restaurant open status toggled successfully", "restaurant_id": str(restaurant.id), "is_open": restaurant.is_open}

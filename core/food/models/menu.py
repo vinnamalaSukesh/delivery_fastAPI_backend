@@ -7,7 +7,8 @@ from ...common.models.auth import User
 from .restaurant import Restaurant
 class MenuCategories(Document):
     name : str
-    class settings:
+    class Settings:
+        name = "menu_categories"
         indexes = [
             IndexModel([("name", ASCENDING)], unique=True)
         ]
@@ -17,6 +18,17 @@ class SpiceLevel(str, Enum):
     MEDIUM = "medium"
     HOT = "hot"
 
+class AvailableDays(str, Enum):
+    MONDAY = "Monday"
+    TUESDAY = "Tuesday"
+    WEDNESDAY = "Wednesday"
+    THURSDAY = "Thursday"
+    FRIDAY = "Friday"
+    SATURDAY = "Saturday"
+    SUNDAY = "Sunday"
+class AvailableTimes(BaseModel):
+    start_time: str
+    end_time: str
 class GlobalMenu(Document):
     owner: Link[User]
     name : str
@@ -55,6 +67,8 @@ class MenuItem(Document):
     category : Link[MenuCategories]
     is_veg : bool = True
     is_contains_egg : bool = False
+    available_days : Optional[List[AvailableDays]] = []
+    available_times : Optional[List[AvailableTimes]] = []
     spice_level : SpiceLevel = SpiceLevel.NONE
     images : Optional[List[str]] = []
     variants : List[MenuItemVariant] = []

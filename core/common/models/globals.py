@@ -1,34 +1,15 @@
-from beanie import Document
+from beanie import Document, Link
 from pydantic import Field
 from enum import Enum
-
-class Counters(Document):
-    id: str = Field(default="global_counters", alias="_id")
-    
-    user_counter: int = 0
-    delivery_partner_counter: int = 0
-    order_counter: int = 0
-    restaurant_counter: int = 0
-    grocery_store_counter: int = 0
-    medicine_store_counter: int = 0
-    parcel_order_counter: int = 0
-
-    class Settings:
-        name = "global_counters"
-
-    @classmethod
-    async def get_instance(cls):
-        """Helper to get the counters, creating it if it doesn't exist."""
-        doc = await cls.get("global_counters")
-        if not doc:
-            doc = cls(id="global_counters")
-            await doc.insert()
-        return doc
-    
+from typing import Optional, List
+from ...food.models.menu import MenuCategories, SpiceLevel
 class DeliveryModel(str, Enum):
     MARKETPLACE= 'market_place'
     INVENTORY= 'inventory'
-
+class PaymentGateway(str, Enum):
+    RAZORPAY = "razorpay"
+    STRIPE = "stripe"
+    PAYPAL = "paypal"
 class Config(Document):
     id: str = Field(default="global_config", alias="_id")
     food_delivery_model: DeliveryModel = DeliveryModel.MARKETPLACE
@@ -37,7 +18,7 @@ class Config(Document):
     table_booking_allowed: bool = True
     
     theme: str = "#00796B"
-
+    payment_gateway: PaymentGateway = PaymentGateway.RAZORPAY
     @classmethod
     async def get_instance(cls) -> "Config":
         config = await cls.get("global_config")
@@ -66,3 +47,20 @@ class Counters(Document):
             doc = cls(id="global_counters")
             await doc.insert()
         return doc
+    
+class CatalogType(str, Enum):
+    FOOD = "food"
+    GROCERY = "grocery"
+    PHARMACY = "pharmacy"
+class GlobalCatalog(Document):
+    name : str
+    description : Optional[str] = ""
+    category: Link[MenuCategories]
+    is_veg : bool = True
+    is_contains_egg : bool = False
+    spice_level : SpiceLevel = SpiceLevel.NONE
+    images : Optional[List[str]] = []
+    tax_rate : float = 0.0
+    type: CatalogType = CatalogType.FOOD
+    class Settings:
+        name = "global_catalog"

@@ -25,5 +25,22 @@ cart_router.include_router(cart_get_router)
 cart_router.include_router(cart_update_router)
 router.include_router(cart_router)
 
+from .orders.get_routes import router as orders_get_router
+from .orders.update_routes import router as orders_update_router
+orders_router = APIRouter(prefix='/orders', tags=['Order Operations'])
+orders_router.include_router(orders_get_router)
+orders_router.include_router(orders_update_router)
+router.include_router(orders_router)
+
+from .address.get_routes import router as address_get_router
+from .address.update_routes import router as address_update_router
+address_router = APIRouter(prefix='/address', tags=['Address Operations'])
+address_router.include_router(address_get_router)
+address_router.include_router(address_update_router)
+router.include_router(address_router)
+
+from .global_catalog.routes import router as global_catalog_router
+router.include_router(global_catalog_router)
+
 router.include_router(auth_router)
 router.include_router(admin_router)

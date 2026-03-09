@@ -9,5 +9,6 @@ async def update_config(updated_config: Config):
     config.take_away_allowed = updated_config.take_away_allowed
     config.table_booking_allowed = updated_config.table_booking_allowed
     config.theme = updated_config.theme
+    config.payment_gateway = updated_config.payment_gateway
     await config.save()
     return config

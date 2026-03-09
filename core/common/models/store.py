@@ -1,8 +1,8 @@
-from beanie import Link
+from beanie import Document, Link
 from enum import Enum
 from typing import List
-from pymongo import IndexModel
-from .auth import Region, User
+from pymongo import IndexModel, ASCENDING
+from .auth import Region, Role, User
 from pydantic import BaseModel
 class VerificationStatus(str, Enum):
     PENDING = "pending"
@@ -25,5 +25,5 @@ class Store(BaseModel):
     status: VerificationStatus
     region: Link[Region]
     owner: Link[User]
-    class settings:
+    class Settings:
         name = "stores"

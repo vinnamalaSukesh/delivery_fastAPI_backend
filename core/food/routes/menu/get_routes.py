@@ -6,8 +6,20 @@ from ....services.http import UnauthorizedError, NotFoundError
 from ...models.restaurant import Restaurant
 from ...models.menu import MenuItem, GlobalMenu
 from bson import DBRef
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/menu", tags=["menu"])
+class GlobalMenuNameFilter(BaseModel):
+    query: str
+@router.post('/global-menu-names')
+async def get_global_menu_names(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId), filter: GlobalMenuNameFilter = Body(...)):
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
+        return UnauthorizedError('Authentication required to access global menu.')
+    
+    menu_items = await GlobalMenu.find(GlobalMenu.owner == DBRef('users', PydanticObjectId(user['id'])), {"name": {"$regex": filter.query, "$options": "i"}}).skip(offset).limit(limit).to_list()
+    menu_names = [{ "name": item.name, "id": str(item.id)} for item in menu_items]
+    return menu_names
+
 @router.post('/{restaurant_id}')
 async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 10, filters: MenuFilterSchema = Body(...), user = Depends(getCurrentUserId)):
     search_criteria = {}    
@@ -48,10 +60,20 @@ async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 10, filters
     menu_items = await MenuItem.find(search_criteria).skip(offset).limit(limit).to_list()
     return menu_items
     
-@router.post('/global-menu')
+@router.get('/global-menu')
 async def get_global_menu(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId)):
-    if not user or 'seller' not in user['roles']:
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
         return UnauthorizedError('Authentication required to access global menu.')
     
     menu_items = await GlobalMenu.find(GlobalMenu.owner == DBRef('users', PydanticObjectId(user['id']))).skip(offset).limit(limit).to_list()
     return menu_items
+
+@router.get('/global-menu/{item_id}')
+async def get_global_menu_item(item_id: str, user = Depends(getCurrentUserId)):
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
+        return UnauthorizedError('Authentication required to access global menu.')
+    
+    menu_item = await GlobalMenu.find_one(GlobalMenu.id == PydanticObjectId(item_id), GlobalMenu.owner == DBRef('users', PydanticObjectId(user['id'])))
+    if not menu_item:
+        return NotFoundError('Global menu item not found.')
+    return menu_item

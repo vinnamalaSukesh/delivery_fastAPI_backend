@@ -1,6 +1,6 @@
 from beanie import Document
 from pydantic import BaseModel
-from pymongo import IndexModel
+from pymongo import IndexModel, ASCENDING, GEOSPHERE
 from typing import List, Optional
 from ...common.models.store import Store
 from beanie import Link
@@ -8,8 +8,7 @@ from datetime import datetime
 from beanie import PydanticObjectId
 from enum import Enum
 from ...common.models.bank import BankDetails
-from ...common.models.auth import Region, User
-
+from ...common.models.auth import User, Role
 class VerificationStatus(str, Enum):
     PENDING = "pending"
     VERIFIED = "verified"
@@ -62,12 +61,19 @@ class Restaurant(Document, Store):
     class Settings:
         name = "restaurants"
         indexes = [
-            IndexModel("name"),
-            IndexModel("store_code", unique=True),
-            IndexModel("region"),
-            IndexModel("cuisine_types"),
-            IndexModel("is_pure_veg"),
-            IndexModel([("location_coordinates", "2dsphere")]),
-            IndexModel("status"),
-            IndexModel('owner')
+            IndexModel([("name", ASCENDING)]),
+            IndexModel([("store_code", ASCENDING)], unique=True),
+            IndexModel([("region", ASCENDING)]),
+            IndexModel([("cuisine_types", ASCENDING)]),
+            IndexModel([("is_pure_veg", ASCENDING)]),
+            IndexModel([("location_coordinates", GEOSPHERE)]),
+            IndexModel([("status", ASCENDING)]),
+            IndexModel([("owner", ASCENDING)])
         ]
+
+class StaffRoles(Document):
+    store: Link[Restaurant]
+    user: Link[User]
+    role: Role
+    class Settings:
+        name = "staff_roles"

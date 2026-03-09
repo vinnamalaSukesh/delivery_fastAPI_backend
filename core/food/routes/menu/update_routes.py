@@ -1,18 +1,18 @@
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, Body, Path
 from core.food.models.restaurant import Restaurant
-from ...schemas.menu import AddMenuItemSchema, MenuItemVariant, SpiceLevel, MenuAddonGroup, MenuAddon, updateMenuItemSchema
+from ...schemas.menu import AddMenuItemSchema, MenuItemVariant, SpiceLevel, MenuAddonGroup, MenuAddon, updateMenuItemSchema, UpdateGlobalMenuItemSchema
+from ....common.models.globals import GlobalCatalog
 from ....services.jwt import getCurrentUserId
 from ....services.http import UnauthorizedError, NotFoundError
 from ...models.restaurant import Restaurant
 from ...models.menu import MenuItem, MenuCategories, MenuItemVariant, GlobalMenu
 from bson import DBRef
-from pydantic import BaseModel
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 @router.post('/{restaurant_id}/add')
 async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId), item: AddMenuItemSchema = Body(...)):
-    if not user or 'seller' not in user['roles']:
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
         return UnauthorizedError('User not authorized to add menu items.')
     
     restaurant = await Restaurant.find_one({'_id': PydanticObjectId(restaurant_id), 'owner': DBRef('users', PydanticObjectId(user['id']))})
@@ -20,23 +20,6 @@ async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId
         return NotFoundError('Restaurant not found.')
     menu_category = await MenuCategories.get(PydanticObjectId(item.category))
     global_menu = None
-
-    if isinstance(item.global_menu, PydanticObjectId):
-        global_menu = await MenuItem.get(PydanticObjectId(item.global_menu))
-        if not global_menu:
-            return NotFoundError('Global menu item not found.')
-    else:
-        global_menu = await GlobalMenu(
-            owner=DBRef('users', PydanticObjectId(user['id'])),
-            name=item.name,
-            description=item.description,
-            category=menu_category,
-            is_veg=item.is_veg,
-            is_contains_egg=item.is_contains_egg,
-            spice_level=item.spice_level,
-            images=item.images,
-            tax_rate=item.tax_rate
-        ).insert()
 
     if not global_menu:
         return NotFoundError('Global menu item not found.')
@@ -85,6 +68,8 @@ async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId
         is_contains_egg=global_menu.is_contains_egg,
         spice_level=global_menu.spice_level,
         variants=variants,
+        available_days=item.available_days if item.available_days else [],
+        available_times=item.available_times if item.available_times else [],
         min_price= min([v.discount_price for v in variants]) if variants else 0,
         max_price= max([v.discount_price for v in variants]) if variants else 0,
         images=global_menu.images,
@@ -97,9 +82,9 @@ async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId
 
 @router.put('/{item_id}')
 async def update_menu_item(item_id: str = Path(...), user = Depends(getCurrentUserId), item: updateMenuItemSchema = Body(...)):
-    if not user or 'seller' not in user['roles']:
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
         return UnauthorizedError('User not authorized to update menu items.')
-    
+   
     menu_item = await MenuItem.get(PydanticObjectId(item_id))
     if not menu_item:
         return NotFoundError('Menu item not found.')
@@ -160,7 +145,7 @@ async def update_menu_item(item_id: str = Path(...), user = Depends(getCurrentUs
                 in_stock=variant.in_stock,
                 addon_groups=addon_groups
             )
-            variants.append(variant.model_dump())
+            variants.append(variant)
         menu_item.variants = variants
         menu_item.min_price = min([v.discount_price for v in variants]) if variants else 0
         menu_item.max_price = max([v.discount_price for v in variants]) if variants else 0
@@ -169,3 +154,110 @@ async def update_menu_item(item_id: str = Path(...), user = Depends(getCurrentUs
 
     return {"message": "Menu item updated successfully", "menu_item_id": str(menu_item.id)}
 
+@router.delete('/{item_id}')
+async def delete_menu_item(item_id: str = Path(...), user = Depends(getCurrentUserId)):
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
+        return UnauthorizedError('User not authorized to delete menu items.')
+    
+    menu_item = await MenuItem.get(PydanticObjectId(item_id))
+    if not menu_item:
+        return NotFoundError('Menu item not found.')
+
+    restaurant = await Restaurant.get(PydanticObjectId(menu_item.restaurant.ref.id))
+    if restaurant.owner.ref.id != PydanticObjectId(user['id']):
+        return UnauthorizedError('User not authorized to delete this menu item.')
+
+    await menu_item.delete()
+    return {"message": "Menu item deleted successfully", "menu_item_id": str(item_id)}
+
+@router.post('/global-menu/new-item')
+async def add_global_menu_item(user = Depends(getCurrentUserId), item: UpdateGlobalMenuItemSchema = Body(...)):
+    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
+        return UnauthorizedError('User not authorized to add global menu items.')
+    
+    category = await MenuCategories.get(PydanticObjectId(item.category))
+    if not category:
+        return NotFoundError('Menu category not found.')
+
+    global_menu_item = await GlobalMenu(
+        owner=DBRef('users', PydanticObjectId(user['id'])),
+        name=item.name,
+        description=item.description,
+        category=category,
+        is_veg=item.is_veg,
+        is_contains_egg=item.is_contains_egg,
+        spice_level=item.spice_level,
+        images=item.images,
+        tax_rate=item.tax_rate
+    ).insert()
+
+    return {"message": "Global menu item added successfully", "global_menu_id": str(global_menu_item.id)}
+
+@router.post('/global-menu/bulk-add')
+async def add_global_menu_bulk(user = Depends(getCurrentUserId), items: list[str] = Body(...)):
+    print(user, items)
+    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
+        return UnauthorizedError('User not authorized to add global menu items.')
+    
+    added_items = []
+    for item_id in items:
+        menu_item = await GlobalCatalog.get(PydanticObjectId(item_id))
+        if not menu_item:
+            continue
+        
+        global_menu_item = await GlobalMenu(
+            owner=DBRef('users', PydanticObjectId(user['id'])),
+            name=menu_item.name,
+            description=menu_item.description,
+            category=menu_item.category,
+            is_veg=menu_item.is_veg,
+            is_contains_egg=menu_item.is_contains_egg,
+            spice_level=menu_item.spice_level,
+            images=menu_item.images,
+            tax_rate=menu_item.tax_rate
+        ).insert()
+        added_items.append(str(global_menu_item.id))
+
+    return {"message": "Global menu items added successfully", "added_global_menu_ids": added_items}
+
+@router.put('/global-menu/{global_menu_id}')
+async def update_global_menu_item(user = Depends(getCurrentUserId), global_menu_id: str = Path(...), item: UpdateGlobalMenuItemSchema = Body(...)):
+    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
+        return UnauthorizedError('User not authorized to update global menu items.')
+    
+    global_menu_item = await GlobalMenu.get(PydanticObjectId(global_menu_id))
+    if not global_menu_item:
+        return NotFoundError('Global menu item not found.')
+
+    if global_menu_item.owner.ref.id != PydanticObjectId(user['id']):
+        return UnauthorizedError('User not authorized to update this global menu item.')
+
+    global_menu_item.name = item.name
+    global_menu_item.description = item.description
+    category = await MenuCategories.get(PydanticObjectId(item.category))
+    if not category:
+        return NotFoundError('Menu category not found.')
+    global_menu_item.category = category
+    global_menu_item.is_veg = item.is_veg
+    global_menu_item.is_contains_egg = item.is_contains_egg
+    global_menu_item.spice_level = item.spice_level
+    global_menu_item.images = item.images
+    global_menu_item.tax_rate = item.tax_rate
+
+    await global_menu_item.save()
+    return {"message": "Global menu item updated successfully", "global_menu_id": str(global_menu_item.id)}
+
+@router.delete('/global-menu/{global_menu_id}')
+async def delete_global_menu_item(user = Depends(getCurrentUserId), global_menu_id: str = Path(...)):
+    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
+        return UnauthorizedError('User not authorized to delete global menu items.')
+    
+    global_menu_item = await GlobalMenu.get(PydanticObjectId(global_menu_id))
+    if not global_menu_item:
+        return NotFoundError('Global menu item not found.')
+
+    if global_menu_item.owner.ref.id != PydanticObjectId(user['id']):
+        return UnauthorizedError('User not authorized to delete this global menu item.')
+
+    await global_menu_item.delete()
+    return {"message": "Global menu item deleted successfully", "global_menu_id": str(global_menu_id)}

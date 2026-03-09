@@ -1,10 +1,11 @@
-from typing import List, Optional, Union, Dict, Any
+from typing import List, Optional, Dict, Any
 from enum import Enum
 from pydantic import BaseModel, model_validator
 from beanie import Document, Link, PydanticObjectId
 import pymongo
 from .auth import User
-
+from ...food.models.restaurant import Restaurant
+from ...food.models.menu import MenuItem
 class CartType(str, Enum):
     FOOD = "food"
     GROCERY = "grocery"
@@ -17,13 +18,13 @@ class Addon(BaseModel):
 class AddonGroup(BaseModel):
     name: str
     addons: List[Addon] = []
-
 class CartItem(BaseModel):
-    store: PydanticObjectId
-    item: PydanticObjectId 
+    store: Link[Restaurant]
+    item: Link[MenuItem]
     variant: str
     name: str 
     price: float
+    preparation_time: int
     quantity: int
     addons: Optional[List[AddonGroup]] = None 
     metadata: Dict[str, Any] = {} 
@@ -44,12 +45,12 @@ class Cart(Document):
     items: List[CartItem] = []
     
     class Settings:
-        name = "carts" 
-        
-    class Indexes:
-        user_type_unique = pymongo.IndexModel(
-            [("user", pymongo.ASCENDING), ("type", pymongo.ASCENDING)], unique=True
-        )
+        name = "carts"
+        indexes = [
+            pymongo.IndexModel(
+                [("user", pymongo.ASCENDING), ("type", pymongo.ASCENDING)], unique=True
+            )
+        ]
 
     @property
     def final_price(self) -> float:

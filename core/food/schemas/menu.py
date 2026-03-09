@@ -2,6 +2,7 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel
 from typing import List, Optional
 from enum import Enum
+from ..models.menu import AvailableDays, AvailableTimes
 
 class SpiceLevel(str, Enum):
     NONE = "none"
@@ -47,23 +48,27 @@ class AddMenuItemSchema(BaseModel):
     is_veg : bool = True
     is_contains_egg : bool = False
     spice_level : SpiceLevel = SpiceLevel.NONE
+    available_days : Optional[List[AvailableDays]] = []
+    available_times : Optional[List[AvailableTimes]] = []
     images : Optional[List[str]] = []
     is_available : bool = True
     tax_rate : float = 0.0
     variants: List[MenuItemVariant] = []
-
 class updateMenuItemSchema(BaseModel):
     name : Optional[str] = None
     description : Optional[str] = None
     category : Optional[PydanticObjectId] = None
     is_veg : Optional[bool] = None
+    available_days : Optional[List[AvailableDays]] = []
+    available_times : Optional[List[AvailableTimes]] = []
     is_contains_egg : Optional[bool] = None
     spice_level : Optional[SpiceLevel] = None
     images : Optional[List[str]] = None
+    available_days : Optional[List[AvailableDays]] = []
+    available_times : Optional[List[AvailableTimes]] = []
     is_available : Optional[bool] = None
     tax_rate : Optional[float] = None
     variants: Optional[List[MenuItemVariant]] = None
-
 class MenuFilterSchema(BaseModel):
     search: Optional[str] = None
     is_veg: Optional[bool] = None
@@ -73,3 +78,12 @@ class MenuFilterSchema(BaseModel):
     spice_level: Optional[SpiceLevel] = None
     min_price: Optional[float] = None
     max_price: Optional[float] = None
+class UpdateGlobalMenuItemSchema(BaseModel):
+    name : str
+    description : str
+    category : PydanticObjectId
+    is_veg : bool
+    is_contains_egg : bool
+    spice_level : SpiceLevel
+    images : List[str] = []
+    tax_rate : float

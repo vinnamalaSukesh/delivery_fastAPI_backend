@@ -15,3 +15,8 @@ from .categories.update_routes import router as categories_update_router
 from .categories.get_routes import router as categories_get_router
 router.include_router(categories_update_router)
 router.include_router(categories_get_router)
+
+from .tableBooking.update_routes import router as table_booking_update_router
+from .tableBooking.get_routes import router as table_booking_get_router
+router.include_router(table_booking_update_router)
+router.include_router(table_booking_get_router)

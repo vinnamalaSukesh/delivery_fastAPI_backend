@@ -1,7 +1,7 @@
 from pydantic import BaseModel, EmailStr, Field
 from enum import Enum
 from beanie import PydanticObjectId
-from typing import Optional
+from typing import Optional, Literal
 from ..models.auth import Role
 
 class RegisterCustomerPayload(BaseModel):
@@ -18,6 +18,7 @@ class RegisterAdminPayload(BaseModel):
     email: EmailStr
     phone: str
     password: str
+    role: Literal[Role.SELLER, Role.STORE_MANAGER]
     
 class UpdateAdminPayload(BaseModel):
     user_id: PydanticObjectId
@@ -57,3 +58,9 @@ class OTPRequest(BaseModel):
 class OTPVerify(BaseModel):
     phone_number: str
     otp_code: str
+class AddStaffPayload(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+    password: str
+    role: Optional[str] = Role.STAFF

@@ -7,19 +7,19 @@ from redis.asyncio import Redis
 import httpx
 from contextlib import asynccontextmanager
 from .services.seeders import seed_super_admin
-import firebase_admin
-from firebase_admin import credentials, db, initialize_app
+# import firebase_admin
+# from firebase_admin import credentials, db, initialize_app
 import time
 import os
 from .utils import translator
 from typing import Optional
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-key_path = os.path.join(BASE_DIR, "firebase_key.json")
-cred = credentials.Certificate(key_path)
-initialize_app(cred, {
-    'databaseURL': 'https://delivery-220d5-default-rtdb.asia-southeast1.firebasedatabase.app/'
-})
+# key_path = os.path.join(BASE_DIR, "firebase_key.json")
+# cred = credentials.Certificate(key_path)
+# initialize_app(cred, {
+#     'databaseURL': 'https://delivery-220d5-default-rtdb.asia-southeast1.firebasedatabase.app/'
+# })
 
 def get_lang(accept_language: Optional[str] = Header(None)):
     if not accept_language:

@@ -42,5 +42,8 @@ router.include_router(address_router)
 from .global_catalog.routes import router as global_catalog_router
 router.include_router(global_catalog_router)
 
+from .search.routes import router as search_router
+router.include_router(search_router)
+
 router.include_router(auth_router)
 router.include_router(admin_router)

@@ -12,13 +12,30 @@ class PaymentGateway(str, Enum):
     PAYPAL = "paypal"
 class Config(Document):
     id: str = Field(default="global_config", alias="_id")
+    app_name: str = "Sattvic foods"
+    app_logo: str = ""
     food_delivery_model: DeliveryModel = DeliveryModel.MARKETPLACE
-
     take_away_allowed: bool = True
     table_booking_allowed: bool = True
-    
     theme: str = "#00796B"
     payment_gateway: PaymentGateway = PaymentGateway.RAZORPAY
+
+    support_email: str = ""
+    support_phone: str = ""
+    whatsapp_number: str = ""
+
+    currency: str = "INR"
+    timezone : str = "Asia/Kolkata"
+
+    youtube_link: Optional[str] = None
+    instagram_link: Optional[str] = None
+    facebook_link: Optional[str] = None
+    twitter_link: Optional[str] = None
+
+    maintenance_mode: bool = False
+    min_order_value: float = 0.0
+    max_delivery_distance_km: float = 5
+
     @classmethod
     async def get_instance(cls) -> "Config":
         config = await cls.get("global_config")

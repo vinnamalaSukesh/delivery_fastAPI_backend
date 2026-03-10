@@ -20,7 +20,7 @@ client = None
 MODELS = [User, Config, Region, BankDetails, Address,
          Restaurant, StaffRoles,
          GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
-         Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review
+         Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review, ItemRating
         ]
 
 async def init_db():

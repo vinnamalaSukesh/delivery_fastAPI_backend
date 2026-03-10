@@ -7,7 +7,7 @@ from ....food.models.menu import MenuItem
 from ....services.jwt import getCurrentUserId
 from ....services.http import *
 from ...schemas.orders import OrderCreate
-from ....services.payments import create_order, verify_payment
+from ....services.payments import create_order as create_payment_order, verify_payment
 from bson import DBRef
 from beanie import PydanticObjectId
 from datetime import datetime, timezone
@@ -119,7 +119,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
     # If payment method is not COD, create payment order
     if not is_cod:
         try:
-            payment_order = await create_order(
+            payment_order = await create_payment_order(
                 amount=int(parent_order.final_price),
                 currency=parent_order.currency,
                 receipt=str(parent_order.id)

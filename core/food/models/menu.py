@@ -78,4 +78,13 @@ class MenuItem(Document):
     is_available : bool = True
     tax_rate : float = 0.0
     rating : float = 0.0
-    reviews_count : int = 0
+    review_count : int = 0
+
+    class Settings:
+        name = "menu_items"
+        indexes = [
+            IndexModel([("restaurant", ASCENDING)]),
+            IndexModel([("global_menu", ASCENDING)]),
+            IndexModel([("category", ASCENDING)]),
+            IndexModel([("name", "text")])
+        ]

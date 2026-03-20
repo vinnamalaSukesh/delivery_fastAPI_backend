@@ -2,22 +2,98 @@ from ....food.models.menu import MenuItem
 from ....food.models.restaurant import Restaurant
 from fastapi import APIRouter, Query
 
-router = APIRouter(prefix="/global-search", tags=["search"])
-import asyncio
-from fastapi import APIRouter, Query
-from beanie.operators import Text
+router = APIRouter(prefix="/search", tags=["search"])
 
-router = APIRouter()
-
-@router.get("/")
+@router.get("/restaurants")
 async def search(
-    q: str = Query(..., min_length=1, description="The search term"), 
-    skip_items: int = 0, 
-    skip_res: int = 0, 
-    limit: int = 10
-):
-    item_task = MenuItem.find(Text(q), is_available=True).skip(skip_items).limit(limit).to_list()
-    res_task = Restaurant.find(Text(q), status='approved').skip(skip_res).limit(limit).to_list()
-    menu_items, restaurants = await asyncio.gather(item_task, res_task)
+    q: str = Query(""), 
+    skip: int = 0, 
+    limit: int = 10,
+    latitude: float = Query(...),
+    longitude: float = Query(...)
+):  
+    # Use $geoWithin for all queries (MongoDB doesn't allow $near with count/text search)
+    filter = {
+        "location_coordinates": {
+            "$geoWithin": {
+                "$centerSphere": [[longitude, latitude], 5000 / 6378100]  # 5km radius in radians
+            }
+        },
+        "status": "approved"
+    }
+    
+    if q:
+        filter["$text"] = {"$search": q}
+    
+    restaurants_raw = await Restaurant.find(filter).sort("-rating").skip(skip).limit(limit).to_list()
+    count = await Restaurant.find(filter).count()
 
-    return { "menu_items": menu_items, "restaurants": restaurants }
+    restaurants = [{
+        'restaurant_id': str(r.id),
+        'name': r.name,
+        'description': r.description,
+        'contact_no': r.contact_no,
+        'is_pure_veg': r.is_pure_veg,
+        'full_address': r.full_address,
+        'region_id': str(r.region.ref.id),
+        'allow_table_booking': r.allow_table_booking,
+        'allow_take_away': r.allow_take_away,
+        'commision_rate': r.commission_rate,
+        'location_coordinates': r.location_coordinates if r else None,
+        'is_open': r.is_open,
+        'status': r.status,
+        'rating': r.rating,
+        'review_count': r.review_count,
+        'images': [r.cover_image],
+    } for r in restaurants_raw]
+
+    return {"restaurants": restaurants, "count": count}
+
+@router.get('/menu-items')
+async def get_menu_items(
+    q: str = Query(""), 
+    skip: int = 0, 
+    limit: int = 10,
+    latitude: float = Query(...),
+    longitude: float = Query(...)
+):
+    nearby_res_docs = await Restaurant.find({
+        "location_coordinates": {
+            "$geoWithin": {
+                "$centerSphere": [[longitude, latitude], 5000 / 6378100]
+            }
+        },
+        "status": "approved"
+    }).to_list()
+    
+    if not nearby_res_docs:
+        return {"menu_items": [], "count": 0}
+    
+    # Extract IDs - for DBRef Link fields, query using restaurant.$id
+    nearby_ids = [doc.id for doc in nearby_res_docs]
+    
+    filter = {
+        "restaurant.$id": {"$in": nearby_ids},
+        "is_available": True
+    }
+    if q:
+        filter["$text"] = {"$search": q}
+    
+    menu_items_raw = await MenuItem.find(filter).sort("-rating").skip(skip).limit(limit).to_list()
+    count = await MenuItem.find(filter).count()
+    menu_items = [{
+        "id": str(item.id),
+        "name": item.name,
+        "description": item.description,
+        "price": item.min_price,
+        "images": item.images,
+        "restaurant_id": str(item.restaurant.ref.id),
+        "category_id": str(item.category.ref.id),
+        "is_veg": item.is_veg,
+        "is_contains_egg": item.is_contains_egg,
+        "spice_level": item.spice_level,
+        "is_available": item.is_available,
+        "variants": len(item.variants)
+    } for item in menu_items_raw]
+
+    return {"menu_items": menu_items, "count": count}

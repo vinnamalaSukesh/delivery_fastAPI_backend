@@ -7,6 +7,8 @@ from redis.asyncio import Redis
 import httpx
 from contextlib import asynccontextmanager
 from .services.seeders import seed_super_admin
+from .services.celery_worker import send_welcome_email_task
+
 # import firebase_admin
 # from firebase_admin import credentials, db, initialize_app
 import time
@@ -57,7 +59,7 @@ counter = 0
 async def welcome():
     return {"message": "Welcome to the FastAPI application!"}
 
-@app.get("/{name}")
-async def welcome(name: str, lang: str = Depends(get_lang)):
-    msg = translator.t("welcome_msg", lang=lang, name=name)
-    return {"message": msg}
+@app.get('/test-mailhog')
+async def test_mailhog():
+    send_welcome_email_task.delay('sukesh@example.com', 'Sukesh')
+    return {"message": "Welcome to the FastAPI application!"}

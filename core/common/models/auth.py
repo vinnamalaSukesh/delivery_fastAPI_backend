@@ -4,6 +4,19 @@ from beanie import Document, Link
 from typing import List, Optional
 from pymongo import IndexModel, ASCENDING
 from pydantic import BaseModel
+class UserSegments(str, Enum):
+    NEW_USERS = "NEW_USERS"
+    HIGH_SPENDERS = "HIGH_SPENDERS"
+    ACTIVE_USERS = "ACTIVE_USERS"
+    DORMANT_15DAYS = "DORMANT_15DAYS"
+    CHURN_RISK_30_DAYS = "CHURN_RISK_30_DAYS"
+    BUDGET_SHOPPERS = "BUDGET_SHOPPERS"
+    FREQUENT_BUYERS = "FREQUENT_BUYERS"
+    CART_ABANDONED = "CART_ABANDONED"
+    ORDER_CANCELLED_VICTIMS = "ORDER_CANCELLED_VICTIMS"
+    PREMIUM_MEMBERS = "PREMIUM_MEMBERS"
+    BIRTHDAY_MONTH = "BIRTHDAY_MOTH"
+    STUDENTS = "STUDENTS"
 class Role(str, Enum):
     SUPER_ADMIN = 'super_admin' #Owner of the app will see dashboards of all regions and manage them
     ADMIN = "admin"  #Manger assigned to specific region will see dashboard of that region and manage it
@@ -30,6 +43,7 @@ class User(Document):
     roles: List[Role]
     is_active: bool
     last_login: Optional[datetime] = None
+    user_segments: Optional[List[UserSegments]] = None
     created_at: datetime
     class Settings:
         name = "users"
@@ -80,14 +94,18 @@ class DeliveryPartner(Document):
     background_verify_status: Optional[BackgroundVerifyStatus] = BackgroundVerifyStatus.PENDING
     is_suspended: Optional[bool] = False
     rating: Optional[float] = 0.0
+    review_count: Optional[int] = 0
     total_trips: Optional[int] = 0
     acceptance_rate: Optional[float] = 0.0
     cancellation_rate: Optional[float] = 0.0
     avg_delivery_time: Optional[float] = 0.0
+    
     class Settings:
         name = "delivery_partners"
         indexes = [
             IndexModel([("partner", ASCENDING)], unique=True),
             IndexModel([("city", ASCENDING)]),
             IndexModel([("availability", ASCENDING)]),
+            IndexModel([("review_count", ASCENDING)]),
         ]
+

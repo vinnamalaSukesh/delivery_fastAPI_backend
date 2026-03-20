@@ -41,7 +41,7 @@ class GlobalMenu(BaseModel):
     images : Optional[List[str]] = []
     tax_rate : float = 0.0
 class AddMenuItemSchema(BaseModel):
-    global_menu: PydanticObjectId | GlobalMenu = None
+    global_menu: PydanticObjectId
     name : str
     description : str
     category : PydanticObjectId

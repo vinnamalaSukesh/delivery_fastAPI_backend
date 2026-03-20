@@ -17,6 +17,7 @@ from ....common.schemas.auth import RegisterAdminPayload
 from ....common.models.auth import Region
 from pydantic import BaseModel
 from bson import DBRef
+from ....services.celery_worker import send_welcome_email_task
 router = APIRouter()
 
 @router.post('/seller')
@@ -29,13 +30,12 @@ async def create_seller(seller: RegisterAdminPayload, user=Depends(getCurrentUse
         return NotFoundError("User not found")
     existing_user.name = seller.name
     existing_user.email = seller.email
-    if Role.SELLER == seller.role:
-        existing_user.roles.append(Role.SELLER)
-    elif Role.STORE_MANAGER == seller.role:
-        existing_user.roles.append(Role.STORE_MANAGER)
+    existing_user.roles.append(Role.SELLER)
 
-    existing_user.hashed_password = bcrypt.hashpw(seller.password.encode('utf-8'), bcrypt.gensalt())
+    existing_user.hashed_password = bcrypt.hashpw(seller.password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
     await existing_user.save()
+    
+    send_welcome_email_task.delay(existing_user.email, existing_user.name)
     return {"message": "Seller created successfully", "user_id": str(existing_user.id)}
 
 @router.post('/restaurant/register')

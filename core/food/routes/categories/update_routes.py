@@ -9,8 +9,7 @@ class CategoryCreatePayload(BaseModel):
     name: str
 @router.post('/add')
 async def create_new_category(payload: CategoryCreatePayload = Body(...), user=Depends(getCurrentUserId)):
-    print(f'Creating new category with payload: {payload}')
-    if not user or 'seller' not in user['roles']:
+    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager', 'super_admin']):
         return UnauthorizedError('User not authorized to create categories')
     new_category = MenuCategories(name=payload.name)
     await new_category.save()

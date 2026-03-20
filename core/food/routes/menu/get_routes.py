@@ -21,7 +21,7 @@ async def get_global_menu_names(offset: int = 0, limit: int = 10, user = Depends
     return menu_names
 
 @router.post('/{restaurant_id}')
-async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 10, filters: MenuFilterSchema = Body(...), user = Depends(getCurrentUserId)):
+async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 5, filters: MenuFilterSchema = Body(...), user = Depends(getCurrentUserId)):
     search_criteria = {}    
     
     restaurant = await Restaurant.find_one({ Restaurant.id: PydanticObjectId(restaurant_id)})
@@ -56,10 +56,32 @@ async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 10, filters
         if filters.max_price is not None:
             price_criteria['$lte'] = filters.max_price
         search_criteria['variants.price'] = price_criteria
-
-    menu_items = await MenuItem.find(search_criteria).skip(offset).limit(limit).to_list()
-    return menu_items
     
+    menu_items_raw = await MenuItem.find(search_criteria).skip(offset).limit(limit).to_list()
+    count = await MenuItem.find(search_criteria).count()
+    menu_items = [{
+        "id": str(item.id),
+        "name": item.name,
+        "description": item.description,
+        "price": item.min_price,
+        "images": item.images,
+        "restaurant_id": str(item.restaurant.ref.id),
+        "category_id": str(item.category.ref.id),
+        "is_veg": item.is_veg,
+        "is_contains_egg": item.is_contains_egg,
+        "spice_level": item.spice_level,
+        "is_available": item.is_available,
+        "variants": len(item.variants)
+    } for item in menu_items_raw]
+    return {"menu_items": menu_items, "count": count}
+    
+@router.get('/{item_id}')
+async def get_menu_item(item_id: str):
+    menu_item = await MenuItem.get(PydanticObjectId(item_id))
+    if not menu_item:
+        return NotFoundError('Menu item not found.')
+    return menu_item
+
 @router.get('/global-menu')
 async def get_global_menu(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId)):
     if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):

@@ -12,6 +12,9 @@ from bson import DBRef
 from beanie import PydanticObjectId
 from datetime import datetime, timezone
 import random
+import logging
+
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 @router.post('/create')
@@ -140,3 +143,71 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         'order_id': str(parent_order.id),
         'payment_required': False
     }
+
+@router.post('/verify-payment')
+async def verify_order_payment(
+    order_id: str = Body(...),
+    payment_id: str = Body(...),
+    signature: str = Body(...),
+    user: User = Depends(getCurrentUserId)
+):
+    """
+    Verify payment and send confirmation email
+    """
+    if not user:
+        return UnauthorizedError('User not authenticated')
+    
+    try:
+        # Get the order
+        order = await Order.find_one(
+            Order.id == PydanticObjectId(order_id),
+            Order.user == DBRef('users', PydanticObjectId(user['id']))
+        )
+        if not order:
+            return NotFoundError(f'Order with id {order_id} not found')
+        
+        # Verify payment
+        payment_verified = await verify_payment(payment_id, order_id, signature)
+        if not payment_verified:
+            return BadRequestError('Payment verification failed')
+        
+        # Update order status and payment details
+        order.payment_status = PaymentStatus.PAID
+        order.transaction_id = payment_id
+        order.status = OrderStatus.PENDING
+        order.updated_at = datetime.now(timezone.utc)
+        await order.save()
+        
+        # Update all restaurant orders status
+        restaurant_orders = await RestaurantOrder.find(
+            RestaurantOrder.order == DBRef('orders', PydanticObjectId(order_id))
+        ).to_list()
+        
+        for restaurant_order in restaurant_orders:
+            restaurant_order.status = OrderStatus.PENDING
+            await restaurant_order.save()
+        
+        # Send payment confirmation email in the background
+        try:
+            user_doc = await User.get(PydanticObjectId(user['id']))
+            if user_doc and user_doc.email:
+                send_payment_confirmation_email.delay(
+                    user_email=user_doc.email,
+                    user_name=user_doc.full_name or user_doc.email.split('@')[0],
+                    order_id=str(order.id),
+                    order_total=float(order.final_price)
+                )
+                logger.info(f"Payment confirmation email task queued for order {order.id}")
+        except Exception as e:
+            # Log error but don't fail the payment verification
+            logger.error(f"Failed to queue payment confirmation email: {str(e)}")
+        
+        return {
+            'message': 'Payment verified successfully',
+            'order_id': str(order.id),
+            'status': 'paid'
+        }
+        
+    except Exception as e:
+        logger.error(f"Error verifying payment: {str(e)}")
+        return InternalServerError(f'Payment verification failed: {str(e)}')

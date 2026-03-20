@@ -11,7 +11,7 @@ from .common.models.cart import *
 from .common.models.order import *
 from .common.models.address import *
 from .common.models.review import *
-
+from .common.models.coupons import *
 from logging import getLogger
 
 logger = getLogger(__name__)
@@ -20,28 +20,36 @@ client = None
 MODELS = [User, Config, Region, BankDetails, Address,
          Restaurant, StaffRoles,
          GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
-         Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review, ItemRating
+         Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review, ItemRating,
+         Coupon, GiftCard, Transactions
         ]
 
 async def init_db():
     try:
         client = AsyncIOMotorClient(
             settings.database_url,
-            serverSelectionTimeoutMS=5000, 
-            connectTimeoutMS=10000,
+            serverSelectionTimeoutMS=30000,  # Increased to 30s to allow cluster to wake up
+            connectTimeoutMS=20000,  # Increased connection timeout
+            socketTimeoutMS=20000,  # Add socket timeout
             maxPoolSize=settings.max_connections_count,
             minPoolSize=settings.min_connections_count,
             retryWrites=True,
             retryReads=True,
-            
+            # Use primaryPreferred to allow reading from secondary if primary is down
+            readPreference='primaryPreferred',
             appName=settings.app_name 
         )
 
+        # Test connection with a more lenient ping
+        logger.info("🔄 Attempting to connect to MongoDB...")
         await client.admin.command('ping')
+        logger.info("✅ MongoDB connection established")
+        
         await init_beanie(
             database=client[settings.database_name],
             document_models=MODELS
         )
+        logger.info("✅ Database initialized successfully")
     except Exception as e:
         logger.error(f"❌ Database initialization failed: {e}")
         raise e

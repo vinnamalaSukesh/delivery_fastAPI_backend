@@ -1,0 +1,132 @@
+import os
+import smtplib
+from celery import Celery
+from email.message import EmailMessage
+from ..common.models.auth import User
+from ..common.models.order import Order
+from ..common.models.coupons import UserSegments
+from datetime import datetime, timedelta, timezone
+import asyncio
+from ..database import init_db
+
+REDIS_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
+SMTP_HOST = os.getenv("SMTP_HOST", "localhost") 
+celery_app = Celery("worker", broker=REDIS_URL, backend=REDIS_URL)
+
+@celery_app.task
+def send_welcome_email_task(to_email: str, name: str):
+    msg = EmailMessage()
+    msg.set_content(f"Hello {name},\n\nWelcome to our platform! Your seller account is ready.")
+    msg["Subject"] = "Welcome to the Platform"
+    msg["From"] = "admin@delivery.com"
+    msg["To"] = to_email
+
+    try:
+        with smtplib.SMTP(SMTP_HOST, 1025) as server:
+            server.send_message(msg)
+        return f"SUCCESS: Email sent to {to_email}"
+    except Exception as e:
+        print(f"SMTP Error: {e}")
+        raise e
+
+celery_app.conf.beat_schedule = {
+    "sync-user-segments-every-2-min": {
+        "task": "core.services.celery_worker.update_user_coupon_assignments", # Update the path!
+        "schedule": 120.0, # 120 seconds = 2 minutes
+    },
+}
+celery_app.conf.timezone = 'UTC'
+
+@celery_app.task(name="core.services.celery_worker.update_user_coupon_assignments")
+def update_user_coupon_assignments():
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    
+    return loop.run_until_complete(run_update_logic())
+
+async def run_update_logic():
+    await init_db()  # Ensure DB is initialized
+    now = datetime.now(timezone.utc)
+    
+    HIGH_SPENDER_LIMIT = 5000.0
+    FREQUENT_BUYER_LIMIT = 10
+    BUDGET_SHOPPER_LIMIT = 300.0
+    NEW_USER_DAYS = 7
+
+    pipeline = [
+        {
+            "$group": {
+                "_id": "$user.$id", 
+                "total_spent": {"$sum": "$final_price"},
+                "order_count": {"$sum": 1},
+                "last_order_date": {"$max": "$created_at"},
+                "avg_order_value": {"$avg": "$final_price"},
+                "cancelled_victim_count": {
+                    "$sum": {
+                        "$cond": [
+                            {
+                                "$and": [
+                                    {"$eq": ["$status", "CANCELLED"]},
+                                    {"$ne": ["$refund_reason", "User Cancelled"]}
+                                ]
+                            }, 1, 0
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+    
+    # FIX: Use get_pymongo_collection()
+    # In Beanie/Motor, .aggregate() is NOT awaited, but .to_list() IS.
+    collection = Order.get_pymongo_collection()
+    cursor = collection.aggregate(pipeline)
+    order_stats = await cursor.to_list(length=None)
+    
+    stats_map = {str(stat["_id"]): stat for stat in order_stats}
+    users = await User.find_all().to_list()
+
+    for user in users:
+        new_segments = set()
+        user_id_str = str(user.id)
+        stats = stats_map.get(user_id_str)
+
+        if user.created_at:
+            created_at = user.created_at.replace(tzinfo=timezone.utc) if user.created_at.tzinfo is None else user.created_at
+            if created_at > (now - timedelta(days=NEW_USER_DAYS)):
+                new_segments.add(UserSegments.NEW_USERS)
+
+        if stats:
+            last_order = stats["last_order_date"]
+            if last_order.tzinfo is None:
+                last_order = last_order.replace(tzinfo=timezone.utc)
+            
+            days_since_last_order = (now - last_order).days
+
+            if stats["total_spent"] >= HIGH_SPENDER_LIMIT:
+                new_segments.add(UserSegments.HIGH_SPENDERS)
+            if stats["order_count"] >= FREQUENT_BUYER_LIMIT:
+                new_segments.add(UserSegments.FREQUENT_BUYERS)
+            if days_since_last_order <= 7:
+                new_segments.add(UserSegments.ACTIVE_USERS)
+            if 15 <= days_since_last_order < 30:
+                new_segments.add(UserSegments.DORMANT_15DAYS)
+            if days_since_last_order >= 30:
+                new_segments.add(UserSegments.CHURN_RISK_30_DAYS)
+            if stats["avg_order_value"] <= BUDGET_SHOPPER_LIMIT:
+                new_segments.add(UserSegments.BUDGET_SHOPPERS)
+            if stats["cancelled_victim_count"] > 0:
+                new_segments.add(UserSegments.ORDER_CANCELLED_VICTIMS)
+
+        target_segments = list(new_segments)
+        current_segments = user.user_segments or []
+        
+        if set(current_segments) != set(target_segments):
+            user.user_segments = target_segments
+            # FIX: You MUST await the save operation
+            await user.save() 
+
+    return f"Updated segments for {len(users)} users."

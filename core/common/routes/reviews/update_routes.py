@@ -29,6 +29,7 @@ async def create_review(review: CreateReviewSchema, user: str = Depends(getCurre
         text=review.text,
         images=review.images
     )
+    
     await review.insert()
     for item in review.items:
         item_rating = ItemRating(
@@ -49,5 +50,6 @@ async def create_review(review: CreateReviewSchema, user: str = Depends(getCurre
         restaurant.total_rating = (restaurant.total_rating * restaurant.review_count + review.rating) / (restaurant.review_count + 1)
         restaurant.review_count += 1
         await restaurant.save()
+
     return {"message": "Review created successfully", "review_id": str(review.id)}
 

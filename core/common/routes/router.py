@@ -42,8 +42,15 @@ router.include_router(address_router)
 from .global_catalog.routes import router as global_catalog_router
 router.include_router(global_catalog_router)
 
-from .search.routes import router as search_router
+from .search.get_routes import router as search_router
 router.include_router(search_router)
 
 router.include_router(auth_router)
 router.include_router(admin_router)
+
+from .coupons.get_routes import router as coupons_get_router
+from .coupons.update_routes import router as coupons_update_router
+coupons_router = APIRouter(prefix='/coupons', tags=['Coupons'])
+coupons_router.include_router(coupons_get_router)
+coupons_router.include_router(coupons_update_router)
+router.include_router(coupons_router)

@@ -19,7 +19,7 @@ async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId
     if not restaurant: 
         return NotFoundError('Restaurant not found.')
     menu_category = await MenuCategories.get(PydanticObjectId(item.category))
-    global_menu = None
+    global_menu = await GlobalMenu.get(PydanticObjectId(item.global_menu)) if item.global_menu else None
 
     if not global_menu:
         return NotFoundError('Global menu item not found.')

@@ -58,9 +58,3 @@ class OTPRequest(BaseModel):
 class OTPVerify(BaseModel):
     phone_number: str
     otp_code: str
-class AddStaffPayload(BaseModel):
-    name: str
-    email: EmailStr
-    phone: str
-    password: str
-    role: Optional[str] = Role.STAFF

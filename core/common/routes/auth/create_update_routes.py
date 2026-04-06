@@ -12,7 +12,7 @@ from ....services.otp import generate_otp, send_sms
 from ...schemas.auth import *
 from ....config import settings
 from ....food.models.restaurant import Restaurant, StaffRoles
-
+from ....services.celery_worker import send_gmail_task
 router = APIRouter()
 
 twilio_client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
@@ -103,36 +103,6 @@ async def verify_otp_and_login(payload: OTPVerify, request: Request):
     response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
     
     return response
-
-@router.post('/{restaurant_id}/add-staff')
-async def add_staff(restaurant_id: str, payload: AddStaffPayload = Body(...), user = Depends(getCurrentUserId)):
-    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF] for role in user['roles']):
-        raise UnauthorizedError('You are not authorized to add staff members.')
-    
-    restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
-    if not restaurant:
-        raise NotFoundError('Restaurant not found.')
-    
-    is_owner = restaurant.owner.ref.id == user['id']
-    if not is_owner:
-        raise UnauthorizedError('You are not authorized to add staff members to this restaurant.')
-
-    user = await User.find_one({ "phone": payload.phone })
-    if user:
-        user.roles.append(Role.STAFF)
-        await user.save()
-        return {"message": "Existing user added as staff successfully."}
-    else:
-        user = User(
-            name=payload.name,
-            phone=payload.phone,
-            roles=[Role.STAFF, Role.CUSTOMER],
-            is_active=True,
-            created_at=datetime.now(timezone.utc)
-        )
-        await user.insert()
-    staff = await StaffRoles( user=user, store=restaurant, role=Role.STAFF ).insert()
-    return {"message": "New staff member added successfully."}
 class RemoveStaffPayload(BaseModel):
     phone: str
 @router.post('/{restaurant_id}/remove-staff')
@@ -159,3 +129,11 @@ async def remove_staff(restaurant_id: str, payload: RemoveStaffPayload = Body(..
     await store_role.delete()
     return {"message": "Staff member removed successfully."}
 
+class SendEmailPayload(BaseModel):
+    email_to: str
+    subject: str
+    body_content: str
+@router.get('/send-email')
+async def send_email(payload: SendEmailPayload = Body(...)):
+    send_gmail_task.delay(payload.email_to, payload.subject, payload.body_content)
+    return {"message": "Email sent successfully."}

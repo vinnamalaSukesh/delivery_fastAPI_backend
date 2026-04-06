@@ -75,7 +75,7 @@ async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 5, filters:
     } for item in menu_items_raw]
     return {"menu_items": menu_items, "count": count}
     
-@router.get('/{item_id}')
+@router.get('/menu/{item_id}')
 async def get_menu_item(item_id: str):
     menu_item = await MenuItem.get(PydanticObjectId(item_id))
     if not menu_item:

@@ -1,6 +1,8 @@
 from beanie import PydanticObjectId
 from pydantic import BaseModel
-from typing import Optional, List    
+from typing import Optional, List
+from datetime import datetime
+from ...common.models.store import VerificationStatus, BusinessType    
 
 class Tables(BaseModel):
     capacity: int
@@ -9,11 +11,19 @@ class Tables(BaseModel):
     description: str
     booking_charges: float
 
+class VerificationHistory(BaseModel):
+    verified_by: PydanticObjectId
+    verified_at: datetime
+    status: VerificationStatus
+    remarks: Optional[str] = None
+
 class RegisterRestaurantSchema(BaseModel):
-    user_id: PydanticObjectId
+    user_id: Optional[PydanticObjectId | str] = None
+    store_manager_id: Optional[PydanticObjectId | str] = None
 
     name: str
     description: str
+    business_type: BusinessType
     cuisine_types: List[str]
     search_tags: List[str]
     is_pure_veg: bool
@@ -39,6 +49,7 @@ class RegisterRestaurantSchema(BaseModel):
     fssai_certificate: str
     gst_number: str
     commission_rate: Optional[float] = 0.0
+    franchise_fee: Optional[float] = 0.0
 
     cover_image: str
     menu_images: Optional[List[str]] = []
@@ -50,15 +61,11 @@ class RegisterRestaurantSchema(BaseModel):
     allow_take_away: Optional[bool] = False
     tables_for_booking: Optional[List[Tables]] = []
 
-    is_verified: Optional[bool] = False
-    account_holder_name : str
-    account_number : str
-    bank_name : str
-    branch_name : str
-    ifsc_code : str 
-    account_type : str
-    upi_id : str
-    bank_verified : Optional[bool] = False
+    is_open: Optional[bool] = False
+    status: Optional[VerificationStatus] = VerificationStatus.PENDING
+    rating: Optional[float] = 0.0
+    review_count: Optional[int] = 0
+    verification_history: Optional[List[VerificationHistory]] = []
     verified: Optional[bool] = False
 
 class UpdateRestaurantSchema(BaseModel):
@@ -89,6 +96,7 @@ class UpdateRestaurantSchema(BaseModel):
     fssai_certificate: Optional[str] = None
     gst_number: Optional[str] = None
     commission_rate: Optional[float] = 0.0
+    franchise_fee: Optional[float] = 0.0
 
     cover_image: Optional[str] = None
     menu_images: Optional[List[str]] = []
@@ -99,6 +107,12 @@ class UpdateRestaurantSchema(BaseModel):
     allow_table_booking: Optional[bool] = False
     allow_take_away: Optional[bool] = False
     tables_for_booking: Optional[List[Tables]] = []
+    
+    is_open: Optional[bool] = None
+    status: Optional[VerificationStatus] = None
+    rating: Optional[float] = None
+    review_count: Optional[int] = None
+    verification_history: Optional[List[VerificationHistory]] = None
 
     verified: Optional[bool] = False
     account_holder_name : Optional[str] = None

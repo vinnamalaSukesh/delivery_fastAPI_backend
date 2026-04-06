@@ -28,20 +28,14 @@ class VerificationHistory(BaseModel):
     remarks: Optional[str] = None
 
 class Restaurant(Document, Store):
-    name: str
-    description: str
     cuisine_types: List[str]
-    search_tags: List[str]
     is_pure_veg: bool
     
     average_prep_time: int
     pricing_for_two: float
-    min_order_value: float
-    packaging_charges: float
+    
     fssai_number: str
     fssai_certificate: str
-    gst_number: str
-    commission_rate: Optional[float] = 0.0
 
     cover_image: str
     menu_images: Optional[List[str]] = []
@@ -49,9 +43,6 @@ class Restaurant(Document, Store):
     interior_images: Optional[List[str]] = []
     food_images: Optional[List[str]] = []
 
-    bank_details: Link[BankDetails]
-    rating: Optional[float] = 0.0
-    review_count: Optional[int] = 0
     allow_table_booking: Optional[bool] = False
     allow_take_away: Optional[bool] = False
     tables_for_booking: Optional[List[Tables]] = []

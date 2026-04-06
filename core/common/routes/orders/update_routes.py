@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Body
+from typing import Optional
 from core.common.models.address import Address as AddressDoc
 from ...models.order import Order, OrderStatus, PaymentStatus, RestaurantOrder, OrderItem
 from ...models.auth import User
@@ -144,11 +145,27 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         'payment_required': False
     }
 
+@router.post('/create-payment-order')
+async def create_payment_order_endpoint():
+    #end point to test payment order creation
+    try:
+        payment_order = await create_payment_order(
+            amount=100,  # Example amount
+            currency='USD', # Standard PayPal Sandbox accounts typically only support USD natively
+            receipt='test_receipt_123'
+        )
+        return {
+            'message': 'Payment order created successfully',
+            'payment_order': payment_order
+        }
+    except Exception as e:
+        return {'error': f'Failed to create payment order: {str(e)}'}
+
 @router.post('/verify-payment')
 async def verify_order_payment(
     order_id: str = Body(...),
     payment_id: str = Body(...),
-    signature: str = Body(...),
+    signature: Optional[str] = Body(None),
     user: User = Depends(getCurrentUserId)
 ):
     """

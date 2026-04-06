@@ -36,6 +36,9 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
     if role == Role.SELLER:
         restaurants= await Restaurant.find_many(Restaurant.owner == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
 
+    if role == Role.STORE_MANAGER:
+        restaurants= await Restaurant.find_many(Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
+        
     elif role == Role.ADMIN:
         regions = await Region.find_many(In(Region.admins, [DBRef('users', PydanticObjectId(user['id']))])).to_list()
         region_ids = [DBRef('regions', PydanticObjectId(region.id)) for region in regions]
@@ -91,8 +94,10 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
         if restaurant:
             data.append({
                 'restaurant_id': str(restaurant.id),
+                'store_code': restaurant.store_code,
                 'name': restaurant.name,
                 'description': restaurant.description,
+                'business_type': restaurant.business_type,
                 'contact_no': restaurant.contact_no,
                 'is_pure_veg': restaurant.is_pure_veg,
                 'full_address': restaurant.full_address,
@@ -100,6 +105,7 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
                 'allow_table_booking': restaurant.allow_table_booking,
                 'allow_take_away': restaurant.allow_take_away,
                 'commision_rate': restaurant.commission_rate,
+                'franchise_fee': restaurant.franchise_fee,
                 'location_coordinates': restaurant.location_coordinates if restaurant else None,
                 'is_open': restaurant.is_open,
                 'status': restaurant.status,
@@ -115,10 +121,11 @@ async def get_restaurant(restaurant_id: str):
     if not restaurant:
         return None
     
-    bankDetails = await BankDetails.get(restaurant.bank_details.ref.id)
+    bankDetails = await BankDetails.get(restaurant.bank_details.ref.id) if restaurant.bank_details else None
     return {
         'restaurant_id': str(restaurant.id),
         'store_code': restaurant.store_code,
+        'business_type': restaurant.business_type,
         'full_address': restaurant.full_address,
         'landmark': restaurant.landmark,
         'city': restaurant.city,
@@ -133,11 +140,13 @@ async def get_restaurant(restaurant_id: str):
         'is_open': restaurant.is_open,
         'status': restaurant.status,
         'region': str(restaurant.region.ref.id),
+        'owner': str(restaurant.owner.ref.id),
+        'store_manager': str(restaurant.store_manager.ref.id) if restaurant.store_manager else None,
 
         'name': restaurant.name,
         'description': restaurant.description,
         'cuisine_types': restaurant.cuisine_types,
-        'search_tags': restaurant.cuisine_types,
+        'search_tags': restaurant.search_tags,
         'is_pure_veg': restaurant.is_pure_veg,
         'average_prep_time': restaurant.average_prep_time,
         'pricing_for_two': restaurant.pricing_for_two,
@@ -148,26 +157,27 @@ async def get_restaurant(restaurant_id: str):
         'kitchen_images': restaurant.kitchen_images,
         'interior_images': restaurant.interior_images,
         'food_images': restaurant.food_images,
-        'status': restaurant.status,
         'rating': restaurant.rating,
         'review_count': restaurant.review_count,
         'allow_table_booking': restaurant.allow_table_booking,
         'allow_take_away': restaurant.allow_take_away,
         'tables_for_booking': restaurant.tables_for_booking,
+        'verification_history': restaurant.verification_history,
 
         'fssai_number': restaurant.fssai_number,
         'fssai_certificate': restaurant.fssai_certificate,
         'gst_number': restaurant.gst_number,
         'commission_rate': restaurant.commission_rate,
+        'franchise_fee': restaurant.franchise_fee,
 
-        'account_holder_name': bankDetails.account_holder_name,
-        'account_number': bankDetails.account_number,
-        'bank_name': bankDetails.bank_name,
-        'branch_name': bankDetails.branch_name,
-        'ifsc_code': bankDetails.ifsc_code,
-        'account_type': bankDetails.account_type,
-        'upi_id': bankDetails.upi_id,
-        'bank_verified': bankDetails.is_verified
+        'account_holder_name': bankDetails.account_holder_name if bankDetails else None,
+        'account_number': bankDetails.account_number if bankDetails else None,
+        'bank_name': bankDetails.bank_name if bankDetails else None,
+        'branch_name': bankDetails.branch_name if bankDetails else None,
+        'ifsc_code': bankDetails.ifsc_code if bankDetails else None,
+        'account_type': bankDetails.account_type if bankDetails else None,
+        'upi_id': bankDetails.upi_id if bankDetails else None,
+        'bank_verified': bankDetails.is_verified if bankDetails else None
     }
 
 class SearchFilters(BaseModel):

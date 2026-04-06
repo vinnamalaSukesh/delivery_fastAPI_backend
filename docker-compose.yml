@@ -15,36 +15,36 @@ services:
     networks:
       - server_network
 
-  celery:
-    build: .
-    command: celery -A core.services.celery_worker:celery_app worker --loglevel=info
-    volumes:
-      - .:/app  # Mount current directory so celery can import your app code
-      - /app/.venv  # Prevent local macOS .venv from overriding the container's Linux .venv
-    env_file: .env
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - SMTP_HOST=mailhog
-      - PYTHONPATH=/app
-    depends_on:
-      - redis
-    networks:
-      - server_network
+  # celery:
+  #   build: .
+  #   command: celery -A core.services.celery_worker:celery_app worker --loglevel=info
+  #   volumes:
+  #     - .:/app  # Mount current directory so celery can import your app code
+  #     - /app/.venv  # Prevent local macOS .venv from overriding the container's Linux .venv
+  #   env_file: .env
+  #   environment:
+  #     - CELERY_BROKER_URL=redis://redis:6379/0
+  #     - SMTP_HOST=mailhog
+  #     - PYTHONPATH=/app
+  #   depends_on:
+  #     - redis
+  #   networks:
+  #     - server_network
 
-  celery_beat:
-    build: .
-    command: celery -A core.services.celery_worker:celery_app beat --loglevel=info
-    volumes:
-      - .:/app  # Mount current directory for beat schedule access
-      - /app/.venv  # Prevent local macOS .venv from overriding the container's Linux .venv
-    env_file: .env
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - PYTHONPATH=/app
-    depends_on:
-      - redis
-    networks:
-      - server_network
+  # celery_beat:
+  #   build: .
+  #   command: celery -A core.services.celery_worker:celery_app beat --loglevel=info
+  #   volumes:
+  #     - .:/app  # Mount current directory for beat schedule access
+  #     - /app/.venv  # Prevent local macOS .venv from overriding the container's Linux .venv
+  #   env_file: .env
+  #   environment:
+  #     - CELERY_BROKER_URL=redis://redis:6379/0
+  #     - PYTHONPATH=/app
+  #   depends_on:
+  #     - redis
+  #   networks:
+  #     - server_network
 
   flower:
     image: mher/flower

@@ -22,10 +22,12 @@ async def create_region(region: AddUpdateRegion, user = Depends(getCurrentUserId
     new_region = Region(
         name=region.name,
         code=region.code,
-        pincodes=region.pincodes,
-        admins=region.admins,
+        h3_indices=region.h3_indices,
+        resolution=region.resolution,
+        admins=users,
         is_active=region.is_active,
-        created_at=datetime.utcnow()
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow()
     )
     await new_region.save()
     return {"message": "Region created successfully", "region_id": str(new_region.id)}
@@ -39,15 +41,18 @@ async def update_region(region_id: str, region: AddUpdateRegion, user = Depends(
     if not existing_region:
         return NotFoundError("Region not found.")
     
-    users = await User.find_many(User.id.in_(region.admins)).to_list()
+    admin_ids = [PydanticObjectId(str(id)) for id in region.admins]
+    users = await User.find(In(User.id, admin_ids)).to_list()
     if len(users) != len(region.admins):
         return NotFoundError("One or more admin users not found.")
     
     existing_region.name = region.name
     existing_region.code = region.code
-    existing_region.pincodes = region.pincodes
-    existing_region.admins = region.admins
+    existing_region.h3_indices = region.h3_indices
+    existing_region.resolution = region.resolution
+    existing_region.admins = users
     existing_region.is_active = region.is_active
+    existing_region.updated_at = datetime.utcnow()
     
     await existing_region.save()
     return {"message": "Region updated successfully"}
@@ -74,4 +79,3 @@ async def add_admin(admin: AddAdmin, user = Depends(getCurrentUserId)):
     )
     await new_admin.save()
     return {"message": "Admin added successfully", "admin_id": str(new_admin.id)}
-

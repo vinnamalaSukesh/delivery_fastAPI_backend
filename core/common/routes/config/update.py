@@ -5,7 +5,11 @@ router = APIRouter()
 @router.put("/config")
 async def update_config(updated_config: Config):
     config = await Config.get_instance()
-    config.food_delivery_model = updated_config.food_delivery_model
+    config.food_delivery_allowed = updated_config.food_delivery_allowed
+    config.grocery_delivery_allowed = updated_config.grocery_delivery_allowed
+    config.pharmacy_delivery_allowed = updated_config.pharmacy_delivery_allowed
+    config.app_name = updated_config.app_name
+    config.app_logo = updated_config.app_logo
     config.take_away_allowed = updated_config.take_away_allowed
     config.table_booking_allowed = updated_config.table_booking_allowed
     config.theme = updated_config.theme

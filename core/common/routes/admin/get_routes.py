@@ -14,7 +14,7 @@ async def get_admins():
 @router.get('/regions')
 async def get_regions():
     regions = await Region.find_all().to_list()
-    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "pincodes": region.pincodes, "admins": region.admins, "is_active": region.is_active} for region in regions]
+    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "h3_indices": region.h3_indices, "resolution": region.resolution, "admins": region.admins, "is_active": region.is_active} for region in regions]
     for region in region_list:
         admin_names = []
         for admin in region['admins']:
@@ -26,10 +26,8 @@ async def get_regions():
 
 @router.get('/regions/{admin_id}')
 async def get_regions_by_admin(admin_id: str):
-    
     regions = await Region.find_many(In(Region.admins, [DBRef('users', PydanticObjectId(admin_id))])).to_list()
-    print(f"Found regions: {regions}")
-    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "pincodes": region.pincodes, "admins": region.admins, "is_active": region.is_active} for region in regions]
+    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "h3_indices": region.h3_indices, "resolution": region.resolution, "admins": region.admins, "is_active": region.is_active} for region in regions]
     for region in region_list:
         admin_names = []
         for admin in region['admins']:

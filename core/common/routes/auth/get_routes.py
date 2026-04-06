@@ -13,11 +13,6 @@ from ....food.models.restaurant import Restaurant, StaffRoles
 from ...models.auth import Role
 router = APIRouter()
 from bson import DBRef
-class ProfileResponseModel(BaseModel):
-    user_id: PydanticObjectId
-    name: str
-    email: str
-    phone: str
 
 @router.post('/login')
 async def login(payload: LoginPayload):

@@ -18,21 +18,23 @@ from ....common.models.auth import Region
 from pydantic import BaseModel
 from bson import DBRef
 from ....services.celery_worker import send_welcome_email_task
+from ....common.models.globals import Config
+from ....config import settings
 router = APIRouter()
 
 @router.post('/seller')
-async def create_seller(seller: RegisterAdminPayload, user=Depends(getCurrentUserId)):
+async def create_seller(staff: RegisterAdminPayload, user=Depends(getCurrentUserId)):
     if not user or Role.ADMIN not in user['roles']:
         return UnauthorizedError('Unauthorized Access')
     
-    existing_user = await User.find_one(User.phone == seller.phone)
+    existing_user = await User.find_one(User.phone == staff.phone)
     if not existing_user:
         return NotFoundError("User not found")
-    existing_user.name = seller.name
-    existing_user.email = seller.email
-    existing_user.roles.append(Role.SELLER)
+    existing_user.name = staff.name
+    existing_user.email = staff.email
+    existing_user.roles.append(staff.role)
 
-    existing_user.hashed_password = bcrypt.hashpw(seller.password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+    existing_user.hashed_password = bcrypt.hashpw(staff.password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
     await existing_user.save()
     
     send_welcome_email_task.delay(existing_user.email, existing_user.name)
@@ -40,32 +42,25 @@ async def create_seller(seller: RegisterAdminPayload, user=Depends(getCurrentUse
 
 @router.post('/restaurant/register')
 async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(getCurrentUserId)):
-    logger.debug(f'user = {user}')
     if not user or Role.ADMIN not in user['roles']:
         return UnauthorizedError('Unauthorized Access')
-    seller = await User.get(PydanticObjectId(restaurant.user_id))
     
-    if not seller:
+    owner = None
+    if restaurant.business_type == 'proprietary_outlet':
+        owner = await User.find(User.email == settings.super_admin_email).first_or_none()
+    else:
+        owner = await User.get(PydanticObjectId(restaurant.user_id))
+    if not owner:
         return NotFoundError("User not found")
+    
+    store_manager = None
+    if restaurant.store_manager_id:
+        store_manager = await User.get(PydanticObjectId(restaurant.store_manager_id))
+        if not store_manager:
+            return NotFoundError("Store manager not found")
+    
     nxt_seq = await get_next_sequence_id("restaurant_counter")
     region = await Region.get(restaurant.region_id)
-
-    new_bank_details = BankDetails(
-        user = seller,
-        account_holder_name = restaurant.account_holder_name,
-        account_number = restaurant.account_number,
-        bank_name = restaurant.bank_name,
-        branch_name = restaurant.branch_name,
-        ifsc_code = restaurant.ifsc_code,
-        account_type = restaurant.account_type,
-        upi_id = restaurant.upi_id,
-        is_verified = restaurant.bank_verified if restaurant.bank_verified else False,
-        verified_at = datetime.now(timezone.utc) if restaurant.bank_verified else None,
-        verified_by= user['id'],
-        created_at = datetime.now(timezone.utc),
-        updated_at = datetime.now(timezone.utc)
-    )
-    await new_bank_details.insert()
 
     tables_for_booking = []
     if restaurant.allow_table_booking and restaurant.tables_for_booking:
@@ -81,6 +76,7 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
 
     restaurant = Restaurant(
         store_code= f"REST-{nxt_seq:06d}",
+        business_type= restaurant.business_type,
         full_address= restaurant.full_address,
         landmark= restaurant.landmark,
         city= restaurant.city,
@@ -92,9 +88,10 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
         closing_time= restaurant.closing_time,
         operating_days= restaurant.operating_days,
         is_open= restaurant.is_open if hasattr(restaurant, 'is_open') else False,
-        status= restaurant.status if hasattr(restaurant, 'status') else VerificationStatus.PENDING,
+        status= VerificationStatus.APPROVED if restaurant.verified else VerificationStatus.PENDING,
         region= region,
-        owner= seller,
+        owner= owner,
+        store_manager = store_manager,
 
         name = restaurant.name,
         description = restaurant.description,
@@ -110,13 +107,14 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
         fssai_certificate = restaurant.fssai_certificate,
         gst_number = restaurant.gst_number,
         commission_rate = restaurant.commission_rate,
+        franchise_fee = restaurant.franchise_fee,
 
         cover_image = restaurant.cover_image,
         menu_images = restaurant.menu_images,
         kitchen_images = restaurant.kitchen_images,
         interior_images = restaurant.interior_images,
         food_images = restaurant.food_images,
-        bank_details = new_bank_details,
+        bank_details = None,
         rating = 0.0,
         review_count = 0,
         allow_table_booking = restaurant.allow_table_booking,
@@ -146,49 +144,43 @@ async def update_restaurant_status(restaurant_id: str, payload: RestaurantStatus
 
 @router.put('/restaurant/{restaurant_id}')
 async def update_restaurant_details(restaurant_id: str, payload: UpdateRestaurantSchema, user=Depends(getCurrentUserId)):
-    if not user or Role.SELLER not in user['roles']:
+    if not user or Role.STORE_MANAGER not in user['roles']:
         return UnauthorizedError('Unauthorized Access')
-    
-    restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id), Restaurant.owner == DBRef('users', PydanticObjectId(user['id'])))
-    if not restaurant:
+    print(f'Updating restaurant {restaurant_id} with data: {payload}')
+    restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id))
+    if not restaurant:#, Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id'])
         return NotFoundError("Restaurant not found")
-    
-    bank_details = await BankDetails.get(restaurant.bank_details.ref.id)
-    if not bank_details:
-        return NotFoundError("Bank Details not found")
 
-    BANK_FIELDS = {'account_holder_name', 'account_number', 'bank_name', 'branch_name', 'ifsc_code', 'account_type', 'upi_id'}
-    RESTAURANT_FIELDS = {'name', 'description', 'cuisine_types', 'search_tags', 'is_pure_veg', 'average_prep_time', 
+    RESTAURANT_FIELDS = {'store_manager_id', 'name', 'description', 'business_type', 'cuisine_types', 'search_tags', 'is_pure_veg', 'average_prep_time', 
                         'pricing_for_two', 'min_order_value', 'packaging_charges', 'location_coordinates', 'fssai_number', 
-                        'fssai_certificate', 'gst_number', 'commission_rate', 'full_address', 'landmark', 'city', 'state', 'pincode', 
+                        'fssai_certificate', 'gst_number', 'commission_rate', 'franchise_fee', 'full_address', 'landmark', 'city', 'state', 'pincode', 
                         'google_maps_link', 'contact_no', 'opening_time', 'closing_time', 'operating_days', 'is_open', 'cover_image',
-                        'menu_images', 'kitchen_images', 'interior_images', 'food_images', 'allow_table_booking', 'allow_take_away'
+                        'menu_images', 'kitchen_images', 'interior_images', 'food_images', 'allow_table_booking', 'allow_take_away',
+                        'status', 'rating', 'review_count'
                         }
     incoming_updates = payload.model_dump(exclude_unset=True)
     if not incoming_updates:
         return {"message": "No changes detected"}
-
-    save_bank = False
     save_restaurant = False
+
+    # Handle store manager update
+    if 'store_manager_id' in incoming_updates:
+        if incoming_updates['store_manager_id']:
+            store_manager = await User.get(PydanticObjectId(incoming_updates['store_manager_id']))
+            if not store_manager:
+                return NotFoundError("Store manager not found")
+            restaurant.store_manager = store_manager
+        else:
+            restaurant.store_manager = None
+        save_restaurant = True
     for key in incoming_updates:
         if key in RESTAURANT_FIELDS:
             setattr(restaurant, key, incoming_updates[key])
-            save_restaurant = True
-
-    for key in incoming_updates:
-        if key in BANK_FIELDS:
-            setattr(bank_details, key, incoming_updates[key])
-            save_bank = True
-            bank_details.is_verified = False
-            restaurant.status = VerificationStatus.PENDING
             save_restaurant = True
         
     if save_restaurant:
         restaurant.updated_at = datetime.utcnow()
         await restaurant.save()
-
-    if save_bank:
-        await bank_details.save()
 
     return {"message": "Restaurant details updated successfully", "restaurant_id": str(restaurant.id)}
     
@@ -196,8 +188,8 @@ async def update_restaurant_details(restaurant_id: str, payload: UpdateRestauran
 async def toggle_restaurant_open_status(restaurant_id: str, user=Depends(getCurrentUserId)):
     if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
         return UnauthorizedError('Unauthorized Access')
-    print(restaurant_id)
-    restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id), Restaurant.owner == DBRef('users', PydanticObjectId(user['id'])))
+    
+    restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id))
     if not restaurant:
         return NotFoundError("Restaurant not found")
         

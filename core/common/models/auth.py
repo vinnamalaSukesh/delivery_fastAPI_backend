@@ -2,8 +2,9 @@ from datetime import datetime
 from enum import Enum
 from beanie import Document, Link
 from typing import List, Optional
-from pymongo import IndexModel, ASCENDING
-from pydantic import BaseModel
+from pymongo import IndexModel, ASCENDING, GEOSPHERE
+from pydantic import BaseModel, Field
+import h3  
 class UserSegments(str, Enum):
     NEW_USERS = "NEW_USERS"
     HIGH_SPENDERS = "HIGH_SPENDERS"
@@ -22,7 +23,6 @@ class Role(str, Enum):
     ADMIN = "admin"  #Manger assigned to specific region will see dashboard of that region and manage it
     SELLER = "seller" #Store owner in marketplace model will see dashboard of their store and manage it
     STORE_MANAGER = 'store_manager' #Manager assigned to specific store in marketplace model will see dashboard of that store and manage it
-    STAFF = "staff" #Staff assigned to specific store, will see orders of that store and manage orders etc.
     CUSTOMER = "customer" #Customers
     DELIVERY_PERSON = "delivery_person" #Delivery person in delivery model will see dashboard of their deliveries and manage it, also can see earnings and payout details
 
@@ -51,20 +51,26 @@ class User(Document):
             IndexModel([("email", ASCENDING)], unique=True, sparse=True),
             IndexModel([("phone", ASCENDING)], unique=True),
         ]
-
 class Region(Document):
     name: str
     code: str
-    pincodes: List[str]
-    admins: List[Link[User]] = []
-    is_active: bool
+    h3_indices: List[str] = Field(
+        default=[],
+        description="List of H3 cell IDs (strings) covering this region"
+    )
+    resolution: int = Field(default=9, ge=0, le=15)
+    
+    admins: List[Link["User"]] = []
+    is_active: bool = True
     created_at: datetime
+    updated_at: datetime
     class Settings:
         name = "regions"
         indexes = [
+            IndexModel([("h3_indices", ASCENDING)]),
             IndexModel([("code", ASCENDING)], unique=True),
-        ]
-        
+        ]        
+
 class AssetDetails(BaseModel):
     asset_name: str
     quantity: int

@@ -14,7 +14,10 @@ class Config(Document):
     id: str = Field(default="global_config", alias="_id")
     app_name: str = "Sattvic foods"
     app_logo: str = ""
-    food_delivery_model: DeliveryModel = DeliveryModel.MARKETPLACE
+    food_delivery_allowed: bool = True
+    grocery_delivery_allowed: bool = False
+    pharmacy_delivery_allowed: bool = False
+
     take_away_allowed: bool = True
     table_booking_allowed: bool = True
     theme: str = "#00796B"

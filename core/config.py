@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     otp_expiration_seconds : int
     redis_host: str
     redis_port: int
+    redis_password: str = ""  # Optional password for Redis
     super_admin_email: str
     super_admin_password: str
     super_admin_phone: str

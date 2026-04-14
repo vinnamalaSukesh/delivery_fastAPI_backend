@@ -15,6 +15,18 @@ services:
     networks:
       - server_network
 
+  # ============================================
+  # CELERY WORKER & BEAT (Docker Mode)
+  # ============================================
+  # Uncomment these services if you want to run Celery in Docker containers.
+  # This is recommended for production or when you want everything managed by Docker.
+  #
+  # To use Docker mode:
+  # 1. Uncomment the celery and celery_beat services below
+  # 2. Set redis_location to "docker" in Super Admin Settings
+  # 3. Set celery_location to "docker" in Super Admin Settings
+  # 4. Run: docker-compose up -d
+  #
   # celery:
   #   build: .
   #   command: celery -A core.services.celery_worker:celery_app worker --loglevel=info
@@ -30,6 +42,7 @@ services:
   #     - redis
   #   networks:
   #     - server_network
+  #   restart: unless-stopped
 
   # celery_beat:
   #   build: .
@@ -45,7 +58,13 @@ services:
   #     - redis
   #   networks:
   #     - server_network
+  #   restart: unless-stopped
 
+  # ============================================
+  # FLOWER (Celery Monitoring)
+  # ============================================
+  # Flower provides a web UI to monitor Celery workers and tasks.
+  # Access at http://localhost:5555
   flower:
     image: mher/flower
     environment:

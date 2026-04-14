@@ -34,9 +34,15 @@ class UserSegments(str, Enum):
     PREMIUM_MEMBERS = "PREMIUM_MEMBERS"
     BIRTHDAY_MONTHS = "BIRTHDAY_MOTH"
     STUDENTS = "STUDENTS"
-    
+class CouponType(str, Enum):
+    RESTAURANT_SPECIFIC = "RESTAURANT_SPECIFIC"
+    REGION_SPECIFIC = "REGION_SPECIFIC"
+    CATEGORY_SPECIFIC = "CATEGORY_SPECIFIC"
+    USER_SPECIFIC = "USER_SPECIFIC"
+    ITEM_SPECIFIC = "ITEM_SPECIFIC"
 class Coupon(Document):
     code: str
+    type: CouponType
     discount_type: DiscountType
     discount_value: float
     min_order_value: float

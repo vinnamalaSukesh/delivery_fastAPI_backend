@@ -10,6 +10,12 @@ class PaymentGateway(str, Enum):
     RAZORPAY = "razorpay"
     STRIPE = "stripe"
     PAYPAL = "paypal"
+
+class ServerLocation(str, Enum):
+    LOCALHOST = "localhost"
+    DOCKER = "docker"
+    EXTERNAL = "external"
+
 class Config(Document):
     id: str = Field(default="global_config", alias="_id")
     app_name: str = "Sattvic foods"
@@ -38,6 +44,15 @@ class Config(Document):
     maintenance_mode: bool = False
     min_order_value: float = 0.0
     max_delivery_distance_km: float = 5
+
+    # Redis and Celery Configuration
+    redis_location: ServerLocation = ServerLocation.LOCALHOST
+    redis_host: str = "localhost"
+    redis_port: int = 6379
+    redis_password: Optional[str] = None
+    
+    celery_location: ServerLocation = ServerLocation.LOCALHOST
+    celery_broker_url: Optional[str] = None  # Custom broker URL if external
 
     @classmethod
     async def get_instance(cls) -> "Config":

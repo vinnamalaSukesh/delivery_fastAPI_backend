@@ -9,6 +9,7 @@ from bson import DBRef
 from ...schemas.coupons import CouponSchema
 
 router = APIRouter()
+
 @router.post('/create')
 async def create_coupon(coupon: CouponSchema, user: PydanticObjectId = Depends(getCurrentUserId)):
     if not user:
@@ -50,6 +51,7 @@ async def update_coupon(coupon_id: str, coupon: CouponSchema, user: PydanticObje
         return UnauthorizedError("You do not have permission to update this coupon")
     
     existing_coupon.code = coupon.code
+    existing_coupon.type = coupon.type
     existing_coupon.discount_type = coupon.discount_type
     existing_coupon.discount_value = coupon.discount_value
     existing_coupon.min_order_value = coupon.min_order_value

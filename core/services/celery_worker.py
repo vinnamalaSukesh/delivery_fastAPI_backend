@@ -10,7 +10,29 @@ import asyncio
 from ..database import init_db
 from fastapi_mail import FastMail, MessageSchema, ConnectionConfig, MessageType
 
-REDIS_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
+def get_redis_url():
+    """
+    Get Redis URL with priority:
+    1. CELERY_BROKER_URL environment variable (for Docker/custom setups)
+    2. Individual Redis config from environment (for localhost setup)
+    3. Default localhost
+    """
+    # Check if explicit broker URL is set (Docker or external)
+    broker_url = os.getenv("CELERY_BROKER_URL")
+    if broker_url:
+        return broker_url
+    
+    # Build from individual components (localhost setup)
+    redis_host = os.getenv("REDIS_HOST", "localhost")
+    redis_port = os.getenv("REDIS_PORT", "6379")
+    redis_password = os.getenv("REDIS_PASSWORD", "")
+    
+    if redis_password:
+        return f"redis://:{redis_password}@{redis_host}:{redis_port}/0"
+    else:
+        return f"redis://{redis_host}:{redis_port}/0"
+
+REDIS_URL = get_redis_url()
 SMTP_HOST = os.getenv("SMTP_HOST", "localhost") 
 celery_app = Celery("worker", broker=REDIS_URL, backend=REDIS_URL)
 

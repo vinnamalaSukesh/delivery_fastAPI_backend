@@ -16,7 +16,6 @@ class CouponSchema(BaseModel):
     is_active: bool = True
 
     applicable_item_categories: Optional[List[str]] = None 
-    applicable_restaurants: Optional[List[str]] = None 
     applicable_regions: Optional[List[str]] = None 
     applicable_item_types: Optional[List[ItemTypes]] = None 
     user_segments: Optional[List[UserSegments]] = None 

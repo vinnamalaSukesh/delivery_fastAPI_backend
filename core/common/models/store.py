@@ -1,7 +1,7 @@
 from beanie import Document, Link
 from enum import Enum
 from typing import List
-from .auth import Region, User
+from .auth import User
 from pydantic import BaseModel
 from .bank import BankDetails
 from typing import Optional
@@ -40,7 +40,6 @@ class Store(BaseModel):
     location_coordinates: List[float]
     is_open: bool = False
     status: VerificationStatus
-    region: Link[Region]
     owner: Link[User]
     store_manager: Link[User]
     bank_details: Optional[Link[BankDetails]] = None

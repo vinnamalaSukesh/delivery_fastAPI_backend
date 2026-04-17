@@ -14,7 +14,6 @@ from datetime import datetime, timezone
 from logging import getLogger
 logger = getLogger(__name__)
 from ....common.schemas.auth import RegisterAdminPayload
-from ....common.models.auth import Region
 from pydantic import BaseModel
 from bson import DBRef
 from ....services.celery_worker import send_welcome_email_task
@@ -60,7 +59,6 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
             return NotFoundError("Store manager not found")
     
     nxt_seq = await get_next_sequence_id("restaurant_counter")
-    region = await Region.get(restaurant.region_id)
 
     tables_for_booking = []
     if restaurant.allow_table_booking and restaurant.tables_for_booking:
@@ -89,7 +87,6 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
         operating_days= restaurant.operating_days,
         is_open= restaurant.is_open if hasattr(restaurant, 'is_open') else False,
         status= VerificationStatus.APPROVED if restaurant.verified else VerificationStatus.PENDING,
-        region= region,
         owner= owner,
         store_manager = store_manager,
 

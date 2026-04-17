@@ -67,7 +67,7 @@ class Coupon(Document):
         name = "coupons"
         indexes = [
             IndexModel([("code", ASCENDING)], unique=True),
-            IndexModel([("restaurant_id", ASCENDING)]),
+            IndexModel([("type", ASCENDING)]),
             IndexModel([("createdBy", ASCENDING)]),
             IndexModel([("created_by_role", ASCENDING)]),
             IndexModel([("end_date", ASCENDING)]), 
@@ -82,7 +82,6 @@ class GiftCard(Document):
     createdBy : Link[User]
     created_at: datetime
     expiry_date: Optional[datetime] = None
-    
     class Settings:
         name = "gift_cards"
         indexes = [
@@ -123,11 +122,10 @@ class TransactionDestination(str, Enum):
     ORDER = "ORDER"
     REFUND = "REFUND"
 class TransactionTo(str, Enum):
-    USER = "USER"
+    CUSTOMER = "CUSTOMER"
     SELLER = "SELLER"
     DELIVERY_PARTNER = "DELIVERY_PARTNER"
     OWNER = "OWNER"
-
 class Transactions(Document):
     user: Link[User]
 

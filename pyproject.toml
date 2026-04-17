@@ -18,6 +18,8 @@ dependencies = [
     "motor>=3.7.1",
     "paypal>=1.2.5",
     "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+    "pytest-cov>=6.0.0",
     "python-jose[cryptography]>=3.5.0",
     "razorpay>=2.0.0",
     "redis>=7.1.0",
@@ -25,4 +27,57 @@ dependencies = [
     "stripe>=15.0.1",
     "twilio>=9.9.0",
     "uvicorn>=0.38.0",
+]
+
+[tool.pytest.ini_options]
+# Pytest configuration for the project
+
+# Test discovery patterns
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+# Test paths
+testpaths = ["tests"]
+
+# Asyncio configuration
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+# Output options
+addopts = [
+    "-v",                      # Verbose output
+    "--strict-markers",        # Raise error on unknown markers
+    "--tb=short",             # Shorter traceback format
+    "-ra",                    # Show summary of all test outcomes
+    "--cov=core",             # Code coverage for core module
+    "--cov-report=html",      # Generate HTML coverage report
+    "--cov-report=term-missing",  # Show missing lines in terminal
+]
+
+# Markers for organizing tests
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "integration: marks tests as integration tests",
+    "unit: marks tests as unit tests",
+    "api: marks tests as API tests",
+    "auth: marks tests related to authentication",
+    "orders: marks tests related to orders",
+    "cart: marks tests related to cart",
+    "restaurant: marks tests related to restaurants",
+]
+
+# Minimum Python version
+minversion = "3.13"
+
+# Log configuration
+log_cli = false
+log_cli_level = "INFO"
+log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s"
+log_cli_date_format = "%Y-%m-%d %H:%M:%S"
+
+# Warnings
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::PendingDeprecationWarning",
 ]

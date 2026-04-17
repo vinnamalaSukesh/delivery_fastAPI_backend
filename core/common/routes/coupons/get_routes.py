@@ -18,15 +18,15 @@ class Filters(BaseModel):
     item_type: Optional[ItemTypes] = None
     item_categories: Optional[List[MenuCategories]] = None
     restaurants: Optional[List[Restaurant]] = None
-@router.get('/available')
+@router.post('/available')
 async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(...)):
     if not user:
         return UnauthorizedError('Unauthorized')
     
-    if Role.SUPER_ADMIN in user.roles:
+    if Role.SUPER_ADMIN in user['roles']:
         coupons = await Coupon.find_all().to_list()
         return coupons
-    elif(Role.ADMIN in user.roles):
+    elif(Role.ADMIN in user['roles']):
         user = await User.get(PydanticObjectId(user.id))
         regions = await Region.find(user.id in Region.admins).first_or_none()
         if not regions:
@@ -34,22 +34,21 @@ async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(
         
         query_conditions = {
             "is_active": True,
+            "type": CouponType.REGION_SPECIFIC,
             "$expr": {"$lt": ["$total_used", "$total_usage_limit"]},
-            "$or": [
-                {"applicable_regions": {"$in": [regions.id]}},
-                # {"applicable_regions": {"$size": 0}},
-                # {"applicable_regions": None}
-            ]
+            "applicable_regions": {"$in": [regions.id]}
         }
         
         coupons = await Coupon.find(query_conditions).to_list()
         return coupons
-    elif(Role.SELLER in user.roles):
+    elif(Role.SELLER in user['roles']):
         own_restaurants = await Restaurant.find(Restaurant.owner == DBRef("users", PydanticObjectId(user.id))).to_list()
+        restaurant_ids = [restaurant.id for restaurant in own_restaurants]
 
         query_conditions = {
-            "createdBy": DBRef("users", PydanticObjectId(user.id)),
-            "applicable_restaurants": {"$in": [restaurant.id for restaurant in own_restaurants]},
+            "is_active": True,
+            "type": CouponType.RESTAURANT_SPECIFIC,
+            "applicable_restaurants": {"$in": restaurant_ids},
             "$expr": {"$lt": ["$total_used", "$total_usage_limit"]}
         }
         coupons = await Coupon.find(query_conditions).to_list()
@@ -61,50 +60,44 @@ async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(
         #User specific coupons
         query_conditions = {
             "is_active": True,
-            type: CouponType.USER_SPECIFIC,
-            "$expr": {"$lt": ["$total_used", "$total_usage_limit"]},
             "start_date": {"$lte": now},
             "end_date": {"$gte": now},
-            "$or": [
-                {"user_segments": {"$in": user.segments}},
-            ]}
-         
-        #Region specific coupons
+            "$expr": {"$lt": ["$total_used", "$total_usage_limit"]}
+        }
+        
+        eligibility_or = [
+            {
+                "type": CouponType.USER_SPECIFIC,
+                "user_segments": {"$in": user.segments or []}
+            }
+        ]
+        # 3. Add filters "Additively" 
         if filters.regions:
-            query_conditions["$or"].append({
-                "applicable_regions": {"$in": filters.regions}, 
-                "type": CouponType.REGION_SPECIFIC, 
-                "start_date": {"$lte": now},
-                "end_date": {"$gte": now},
-                "is_active": True,
+            eligibility_or.append({
+                "type": CouponType.REGION_SPECIFIC,
+                "applicable_regions": {"$in": filters.regions}
             })
-        #Restaurant specific coupons
+
         if filters.restaurants:
-            query_conditions["$or"].append({
-                "applicable_restaurants": {"$in": filters.restaurants},
+            eligibility_or.append({
                 "type": CouponType.RESTAURANT_SPECIFIC,
-                "start_date": {"$lte": now},
-                "end_date": {"$gte": now},
-                "is_active": True,
+                "applicable_restaurants": {"$in": filters.restaurants}
             })
-        #Item type specific coupons
-        if filters.item_type:
-            query_conditions["$or"].append({
-                "applicable_item_types": filters.item_type,
-                "type": CouponType.ITEM_TYPE_SPECIFIC,
-                "start_date": {"$lte": now},
-                "end_date": {"$gte": now},
-                "is_active": True,
-            })
-        #Item category specific coupons
+
         if filters.item_categories:
-            query_conditions["$or"].append({
-                "applicable_item_categories": {"$in": filters.item_categories},
-                "type": CouponType.ITEM_CATEGORY_SPECIFIC,
-                "start_date": {"$lte": now},
-                "end_date": {"$gte": now},
-                "is_active": True,
+            eligibility_or.append({
+                "type": CouponType.CATEGORY_SPECIFIC,
+                "applicable_item_categories": {"$in": filters.item_categories}
             })
+
+        if filters.item_type:
+            eligibility_or.append({
+                "type": CouponType.ITEM_SPECIFIC,
+                "applicable_item_types": {"$in": [filters.item_type]}
+            })
+
+        # 4. Combine them
+        query_conditions["$or"] = eligibility_or
         
         coupons = await Coupon.find(query_conditions).to_list()
         return coupons

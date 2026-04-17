@@ -54,7 +54,6 @@ class Restaurant(Document, Store):
         indexes = [
             IndexModel([("name", ASCENDING)]),
             IndexModel([("store_code", ASCENDING)], unique=True),
-            IndexModel([("region", ASCENDING)]),
             IndexModel([("cuisine_types", ASCENDING)]),
             IndexModel([("is_pure_veg", ASCENDING)]),
             IndexModel([("location_coordinates", GEOSPHERE)]),

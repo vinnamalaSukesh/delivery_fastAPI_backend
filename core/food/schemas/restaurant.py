@@ -39,7 +39,6 @@ class RegisterRestaurantSchema(BaseModel):
     opening_time: str
     closing_time: str
     operating_days: List[str]
-    region_id: PydanticObjectId
     
     average_prep_time: int
     pricing_for_two: float

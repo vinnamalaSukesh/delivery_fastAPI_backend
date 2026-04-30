@@ -6,9 +6,8 @@ class AddUpdateRegion(BaseModel):
     code: str
     admins: List[str]
     is_active: bool
-    h3_indices: List[str] = []
+    h3_indices: List[str]
     resolution: int = 7
-
 class AddAdmin(BaseModel):
     name: str
     email: str

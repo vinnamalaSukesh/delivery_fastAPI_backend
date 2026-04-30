@@ -352,14 +352,14 @@ class TestEdgeCases:
             name="Multi Role User",
             email="multi@test.com",
             phone="+1234567890",
-            roles=[Role.SELLER, Role.DELIVERY_PERSON],
+            roles=[Role.SELLER, Role.CUSTOMER],
             is_active=True,
             created_at=now_utc()
         )
         
         # Assert
         assert Role.SELLER in user.roles
-        assert Role.DELIVERY_PERSON in user.roles
+        assert Role.CUSTOMER in user.roles
         assert len(user.roles) == 2
 
 

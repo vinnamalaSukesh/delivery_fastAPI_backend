@@ -17,22 +17,22 @@ async def get_regions():
     region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "h3_indices": region.h3_indices, "resolution": region.resolution, "admins": region.admins, "is_active": region.is_active} for region in regions]
     for region in region_list:
         admin_names = []
-        for admin in region['admins']:
-            admin = await User.find_one(User.id == admin.ref.id)
-            if admin:
-                admin_names.append(admin.name)
+        for admin_id in region['admins']:
+            admin_user = await User.find_one(User.id == PydanticObjectId(admin_id))
+            if admin_user:
+                admin_names.append(admin_user.name)
         region['admins'] = admin_names
     return region_list
 
 @router.get('/regions/{admin_id}')
 async def get_regions_by_admin(admin_id: str):
-    regions = await Region.find_many(In(Region.admins, [DBRef('users', PydanticObjectId(admin_id))])).to_list()
+    regions = await Region.find_many(In(Region.admins, [admin_id])).to_list()
     region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "h3_indices": region.h3_indices, "resolution": region.resolution, "admins": region.admins, "is_active": region.is_active} for region in regions]
     for region in region_list:
         admin_names = []
-        for admin in region['admins']:
-            admin = await User.find_one(User.id == admin.ref.id)
-            if admin:
-                admin_names.append(admin.name)
+        for admin_id_str in region['admins']:
+            admin_user = await User.find_one(User.id == PydanticObjectId(admin_id_str))
+            if admin_user:
+                admin_names.append(admin_user.name)
         region['admins'] = admin_names
     return region_list

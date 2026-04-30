@@ -40,8 +40,10 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
         restaurants= await Restaurant.find_many(Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
         
     elif role == Role.ADMIN:
-        regions = await Region.find_many(In(Region.admins, [DBRef('users', PydanticObjectId(user['id']))])).to_list()
-        region_ids = [DBRef('regions', PydanticObjectId(region.id)) for region in regions]
+        regions = await Region.find(In(Region.admins, DBRef('users', PydanticObjectId(user['id'])))).to_list()
+        h3_indexes = []
+        for region in regions:
+            h3_indexes.extend(region.h3_indexes)
         
         search_criteria = []
         if filters.status is not None:
@@ -54,7 +56,6 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
             search_criteria.append(Restaurant.allow_take_away == filters.allow_take_away)
         if filters.is_open:
             search_criteria.append(Restaurant.is_open == filters.is_open)
-        search_criteria.append(In(Restaurant.region, region_ids))
 
         restaurants = await Restaurant.find_many(*search_criteria).skip(filters.offset).limit(filters.limit).to_list()
     
@@ -101,7 +102,6 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
                 'contact_no': restaurant.contact_no,
                 'is_pure_veg': restaurant.is_pure_veg,
                 'full_address': restaurant.full_address,
-                'region_id': str(restaurant.region.ref.id),
                 'allow_table_booking': restaurant.allow_table_booking,
                 'allow_take_away': restaurant.allow_take_away,
                 'commision_rate': restaurant.commission_rate,
@@ -139,7 +139,6 @@ async def get_restaurant(restaurant_id: str):
         'operating_days': restaurant.operating_days,
         'is_open': restaurant.is_open,
         'status': restaurant.status,
-        'region': str(restaurant.region.ref.id),
         'owner': str(restaurant.owner.ref.id),
         'store_manager': str(restaurant.store_manager.ref.id) if restaurant.store_manager else None,
 

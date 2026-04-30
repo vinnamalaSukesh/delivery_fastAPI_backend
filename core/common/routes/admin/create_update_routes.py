@@ -7,24 +7,36 @@ from datetime import datetime
 from beanie.operators import In
 import bcrypt
 from beanie import PydanticObjectId
+from pydantic import BaseModel
 
 router = APIRouter()
 @router.post('/region')
 async def create_region(region: AddUpdateRegion, user = Depends(getCurrentUserId)):
     if not user or 'super_admin' not in user['roles']:
         return UnauthorizedError("Only super admins can create regions.")
-    admin_ids = [PydanticObjectId(str(id)) for id in region.admins]
+        
+    existing_region = await Region.find_one(Region.code == region.code)
+    if existing_region:
+        return ConflictError(f"Region with code '{region.code}' already exists.")
 
-    users = await User.find(In(User.id, admin_ids)).to_list()
-    if len(users) != len(region.admins):
-        return NotFoundError("One or more admin users not found.")
+    # Find existing regions that overlap with the new region's h3_indices
+    overlapping_regions = await Region.find(In(Region.h3_indices, region.h3_indices)).to_list()
     
+    # Collect all already-used h3_indices
+    used_h3_indices = set()
+    for r in overlapping_regions:
+        used_h3_indices.update(r.h3_indices)
+        
+    # Filter out the used ones to get only the available h3_indices
+    valid_h3_indices = [h3 for h3 in region.h3_indices if h3 not in used_h3_indices]
+
+    admin_ids = [str(id) for id in region.admins]
     new_region = Region(
         name=region.name,
         code=region.code,
-        h3_indices=region.h3_indices,
+        h3_indices=valid_h3_indices,
         resolution=region.resolution,
-        admins=users,
+        admins=admin_ids,
         is_active=region.is_active,
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow()
@@ -56,6 +68,40 @@ async def update_region(region_id: str, region: AddUpdateRegion, user = Depends(
     
     await existing_region.save()
     return {"message": "Region updated successfully"}
+
+class RegionUpdateIndicesSchema(BaseModel):
+    h3_indices: list[str]
+    mode: str  # "add" or "remove"
+@router.put('/region/{region_id}/update-indices')
+async def update_region_indices(region_id: str, payload: RegionUpdateIndicesSchema, user = Depends(getCurrentUserId)):
+    if not user or 'super_admin' not in user['roles']:
+        return UnauthorizedError("Only super admins can update region indices.")
+    
+    region = await Region.get(PydanticObjectId(region_id))
+    if not region:
+        return NotFoundError("Region not found.")
+    
+    if payload.mode == "add":
+        # Find existing regions that overlap with the new h3_indices
+        overlapping_regions = await Region.find(In(Region.h3_indices, payload.h3_indices)).to_list()
+        
+        # Collect all already-used h3_indices
+        used_h3_indices = set()
+        for r in overlapping_regions:
+            used_h3_indices.update(r.h3_indices)
+            
+        # Filter out the used ones to get only the available h3_indices
+        valid_h3_indices = [h3 for h3 in payload.h3_indices if h3 not in used_h3_indices]
+        
+        region.h3_indices.extend(valid_h3_indices)
+    elif payload.mode == "remove":
+        region.h3_indices = [h3 for h3 in region.h3_indices if h3 not in payload.h3_indices]
+    else:
+        return ConflictError("Invalid mode. Use 'add' or 'remove'.")
+    
+    region.updated_at = datetime.utcnow()
+    await region.save()
+    return {"message": "Region indices updated successfully"}
 
 @router.post('/admin')
 async def add_admin(admin: AddAdmin, user = Depends(getCurrentUserId)):

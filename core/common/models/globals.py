@@ -3,9 +3,6 @@ from pydantic import Field
 from enum import Enum
 from typing import Optional, List
 from ...food.models.menu import MenuCategories, SpiceLevel
-class DeliveryModel(str, Enum):
-    MARKETPLACE= 'market_place'
-    INVENTORY= 'inventory'
 class PaymentGateway(str, Enum):
     RAZORPAY = "razorpay"
     STRIPE = "stripe"
@@ -15,6 +12,13 @@ class ServerLocation(str, Enum):
     LOCALHOST = "localhost"
     DOCKER = "docker"
     EXTERNAL = "external"
+
+class CloudProvider(str, Enum):
+    AWS_S3 = "aws_s3"
+    GOOGLE_CLOUD = "google_cloud"
+    AZURE_BLOB = "azure_blob"
+    CLOUDFLARE_R2 = "cloudflare_r2"
+    DIGITAL_OCEAN = "digital_ocean"
 
 class Config(Document):
     id: str = Field(default="global_config", alias="_id")
@@ -53,6 +57,29 @@ class Config(Document):
     
     celery_location: ServerLocation = ServerLocation.LOCALHOST
     celery_broker_url: Optional[str] = None  # Custom broker URL if external
+
+    file_storage_location: ServerLocation = ServerLocation.LOCALHOST
+    folder_name: Optional[str] = None  # Local path if using local storage
+    
+    # Cloud Storage Configuration
+    file_storage_cloud_provider: Optional[CloudProvider] = None  # Which cloud provider to use
+    
+    # AWS S3 / S3-Compatible (Cloudflare R2, DigitalOcean Spaces, MinIO)
+    cloud_provider_api_key: Optional[str] = None  # AWS Access Key ID or equivalent
+    cloud_provider_secret_key: Optional[str] = None  # AWS Secret Access Key or equivalent
+    cloud_provider_bucket_name: Optional[str] = None  # Bucket/Container name
+    cloud_provider_region: Optional[str] = None  # AWS region (e.g., "us-east-1")
+    cloud_provider_endpoint_url: Optional[str] = None  # Custom endpoint for S3-compatible services
+    
+    # Google Cloud Storage
+    gcp_service_account_json: Optional[str] = None  # Full JSON content of service account key
+    gcp_project_id: Optional[str] = None  # GCP Project ID
+    
+    # Azure Blob Storage
+    azure_account_name: Optional[str] = None  # Azure Storage Account Name
+    azure_account_key: Optional[str] = None  # Azure Storage Account Key
+    azure_connection_string: Optional[str] = None  # Alternative to account_name + account_key
+    azure_container_name: Optional[str] = None  # Azure Container Name
 
     @classmethod
     async def get_instance(cls) -> "Config":

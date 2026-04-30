@@ -22,7 +22,7 @@ class TestUpdateCustomerInfo:
         self,
         client: AsyncClient,
         test_customer: User,
-        customer_token: str
+        auth_cookies_customer: dict
     ):
         """Test successfully updating customer name."""
         # Arrange
@@ -36,7 +36,7 @@ class TestUpdateCustomerInfo:
         response = await client.put(
             "/api/auth/update",
             json=payload,
-            cookies={"access_token": customer_token}
+            cookies=auth_cookies_customer
         )
         
         # Assert
@@ -51,7 +51,7 @@ class TestUpdateCustomerInfo:
         self,
         client: AsyncClient,
         test_customer: User,
-        customer_token: str
+        auth_cookies_customer: dict
     ):
         """Test successfully updating customer email."""
         # Arrange
@@ -65,7 +65,7 @@ class TestUpdateCustomerInfo:
         response = await client.put(
             "/api/auth/update",
             json=payload,
-            cookies={"access_token": customer_token}
+            cookies=auth_cookies_customer
         )
         
         # Assert
@@ -93,7 +93,7 @@ class TestUpdateCustomerInfo:
         self,
         client: AsyncClient,
         test_customer: User,
-        customer_token: str
+        auth_cookies_customer: dict
     ):
         """Test that user cannot update another user's information."""
         # Arrange - Create another user
@@ -108,7 +108,7 @@ class TestUpdateCustomerInfo:
         response = await client.put(
             "/api/auth/update",
             json=payload,
-            cookies={"access_token": customer_token}
+            cookies=auth_cookies_customer
         )
         
         # Assert
@@ -120,8 +120,7 @@ class TestUpdateCustomerInfo:
     
     async def test_update_nonexistent_user(
         self,
-        client: AsyncClient,
-        customer_token: str
+        client: AsyncClient
     ):
         """Test updating a non-existent user."""
         # Arrange
@@ -131,14 +130,15 @@ class TestUpdateCustomerInfo:
             "name": "New Name"
         }
         
-        # Act - Modify token to match fake_id
+        # Act - Create token for non-existent user
         from core.services.jwt import create_access_token
         fake_token = create_access_token(data={"sub": fake_id, "role": "customer"})
+        fake_cookies = {"access_token": fake_token}
         
         response = await client.put(
             "/api/auth/update",
             json=payload,
-            cookies={"access_token": fake_token}
+            cookies=fake_cookies
         )
         
         # Assert
@@ -215,14 +215,14 @@ class TestUserLifecycle:
         self,
         client: AsyncClient,
         test_customer: User,
-        customer_token: str
+        auth_cookies_customer: dict
     ):
         """Test that user can perform multiple updates in sequence."""
         # Update 1: Change name
         response1 = await client.put(
             "/api/auth/update",
             json={"user_id": str(test_customer.id), "name": "Name 1"},
-            cookies={"access_token": customer_token}
+            cookies=auth_cookies_customer
         )
         assert response1.status_code == 200
         
@@ -230,7 +230,7 @@ class TestUserLifecycle:
         response2 = await client.put(
             "/api/auth/update",
             json={"user_id": str(test_customer.id), "email": "new@test.com"},
-            cookies={"access_token": customer_token}
+            cookies=auth_cookies_customer
         )
         assert response2.status_code == 200
         
@@ -242,7 +242,7 @@ class TestUserLifecycle:
                 "name": "Final Name",
                 "email": "final@test.com"
             },
-            cookies={"access_token": customer_token}
+            cookies=auth_cookies_customer
         )
         assert response3.status_code == 200
         

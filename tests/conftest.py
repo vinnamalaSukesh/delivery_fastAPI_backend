@@ -172,21 +172,21 @@ def seller_token(test_seller: User) -> str:
 
 
 @pytest.fixture
-def auth_headers_customer(customer_token: str) -> dict:
-    """Create authorization headers for customer."""
-    return {"Authorization": f"Bearer {customer_token}"}
+def auth_cookies_customer(customer_token: str) -> dict:
+    """Create authentication cookies for customer."""
+    return {"access_token": customer_token}
 
 
 @pytest.fixture
-def auth_headers_admin(admin_token: str) -> dict:
-    """Create authorization headers for admin."""
-    return {"Authorization": f"Bearer {admin_token}"}
+def auth_cookies_admin(admin_token: str) -> dict:
+    """Create authentication cookies for admin."""
+    return {"access_token": admin_token}
 
 
 @pytest.fixture
-def auth_headers_seller(seller_token: str) -> dict:
-    """Create authorization headers for seller."""
-    return {"Authorization": f"Bearer {seller_token}"}
+def auth_cookies_seller(seller_token: str) -> dict:
+    """Create authentication cookies for seller."""
+    return {"access_token": seller_token}
 
 
 # ==================== MOCK SERVICES ====================

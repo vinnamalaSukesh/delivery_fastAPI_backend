@@ -54,13 +54,9 @@ class User(Document):
 class Region(Document):
     name: str
     code: str
-    h3_indices: List[str] = Field(
-        default=[],
-        description="List of H3 cell IDs (strings) covering this region"
-    )
-    resolution: int = Field(default=9, ge=0, le=15)
-    
-    admins: List[Link["User"]] = []
+    h3_indices: List[str]
+    resolution: int = Field(default=7, ge=0, le=15)
+    admins: List[str] = []
     is_active: bool = True
     created_at: datetime
     updated_at: datetime
@@ -69,6 +65,7 @@ class Region(Document):
         indexes = [
             IndexModel([("h3_indices", ASCENDING)]),
             IndexModel([("code", ASCENDING)], unique=True),
+            IndexModel([("admins", ASCENDING)]),
         ]        
 
 class AssetDetails(BaseModel):

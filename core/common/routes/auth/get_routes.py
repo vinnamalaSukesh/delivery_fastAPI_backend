@@ -25,8 +25,24 @@ async def login(payload: LoginPayload):
     access_token = create_access_token(data={"id": str(user.id), "roles": user.roles})
     refresh_token = create_refresh_token(data={"id": str(user.id), "roles": user.roles})
     response = JSONResponse(content={"message": "Login successful"})
-    response.set_cookie(key="access_token", value=access_token, httponly=True)
-    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
+    response.set_cookie(
+        key="access_token", 
+        value=access_token, 
+        httponly=True,
+        max_age=30*60,  # 30 minutes
+        secure=False,  # Set to True in production with HTTPS
+        samesite="lax",
+        path="/"
+    )
+    response.set_cookie(
+        key="refresh_token", 
+        value=refresh_token, 
+        httponly=True,
+        max_age=30*24*60*60,  # 30 days
+        secure=False,  # Set to True in production with HTTPS
+        samesite="lax",
+        path="/"
+    )
     return response
 
 @router.get("/profile")
@@ -57,8 +73,24 @@ async def refresh_token(request: Request):
     access_token = create_access_token(data={"id": str(user['id']), "roles": user['roles']})
     refresh_token = create_refresh_token(data={"id": str(user['id']), "roles": user['roles']})
     response = JSONResponse(content={"message": "Tokens refreshed"})
-    response.set_cookie(key="access_token", value=access_token, httponly=True)
-    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
+    response.set_cookie(
+        key="access_token", 
+        value=access_token, 
+        httponly=True,
+        max_age=30*60,  # 30 minutes
+        secure=False,  # Set to True in production with HTTPS
+        samesite="lax",
+        path="/"
+    )
+    response.set_cookie(
+        key="refresh_token", 
+        value=refresh_token, 
+        httponly=True,
+        max_age=30*24*60*60,  # 30 days
+        secure=False,  # Set to True in production with HTTPS
+        samesite="lax",
+        path="/"
+    )
     return response
 
 @router.get('/logout')

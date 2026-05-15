@@ -126,7 +126,7 @@ class TransactionTo(str, Enum):
     SELLER = "SELLER"
     DELIVERY_PARTNER = "DELIVERY_PARTNER"
     OWNER = "OWNER"
-class Transactions(Document):
+class Transaction(Document):
     user: Link[User]
 
     amount: float

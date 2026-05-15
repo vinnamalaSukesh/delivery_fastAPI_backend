@@ -1,17 +1,21 @@
 from ....food.models.menu import MenuItem
 from ....food.models.restaurant import Restaurant
 from fastapi import APIRouter, Query
+import re
 
 router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("/restaurants")
 async def search(
     q: str = Query(""), 
-    skip: int = 0, 
+    skip: int = 0,
+    skip_res: int | None = Query(None),
     limit: int = 10,
     latitude: float = Query(...),
     longitude: float = Query(...)
 ):  
+    effective_skip = skip_res if skip_res is not None else skip
+
     # Use $geoWithin for all queries (MongoDB doesn't allow $near with count/text search)
     filter = {
         "location_coordinates": {
@@ -22,10 +26,17 @@ async def search(
         "status": "approved"
     }
     
+    q = q.strip()
     if q:
-        filter["$text"] = {"$search": q}
+        escaped = re.escape(q)
+        filter["$or"] = [
+            {"name": {"$regex": escaped, "$options": "i"}},
+            {"description": {"$regex": escaped, "$options": "i"}},
+            {"cuisine_types": {"$regex": escaped, "$options": "i"}},
+            {"search_tags": {"$regex": escaped, "$options": "i"}},
+        ]
     
-    restaurants_raw = await Restaurant.find(filter).sort("-rating").skip(skip).limit(limit).to_list()
+    restaurants_raw = await Restaurant.find(filter).sort("-rating").skip(effective_skip).limit(limit).to_list()
     count = await Restaurant.find(filter).count()
 
     restaurants = [{
@@ -35,7 +46,7 @@ async def search(
         'contact_no': r.contact_no,
         'is_pure_veg': r.is_pure_veg,
         'full_address': r.full_address,
-        'region_id': str(r.region.ref.id),
+        'region_id': str(r.region.ref.id) if getattr(r, "region", None) and getattr(r.region, "ref", None) else None,
         'allow_table_booking': r.allow_table_booking,
         'allow_take_away': r.allow_take_away,
         'commision_rate': r.commission_rate,
@@ -52,11 +63,14 @@ async def search(
 @router.get('/menu-items')
 async def get_menu_items(
     q: str = Query(""), 
-    skip: int = 0, 
+    skip: int = 0,
+    skip_items: int | None = Query(None),
     limit: int = 10,
     latitude: float = Query(...),
     longitude: float = Query(...)
 ):
+    effective_skip = skip_items if skip_items is not None else skip
+
     nearby_res_docs = await Restaurant.find({
         "location_coordinates": {
             "$geoWithin": {
@@ -76,10 +90,15 @@ async def get_menu_items(
         "restaurant.$id": {"$in": nearby_ids},
         "is_available": True
     }
+    q = q.strip()
     if q:
-        filter["$text"] = {"$search": q}
+        escaped = re.escape(q)
+        filter["$or"] = [
+            {"name": {"$regex": escaped, "$options": "i"}},
+            {"description": {"$regex": escaped, "$options": "i"}},
+        ]
     
-    menu_items_raw = await MenuItem.find(filter).sort("-rating").skip(skip).limit(limit).to_list()
+    menu_items_raw = await MenuItem.find(filter).sort("-rating").skip(effective_skip).limit(limit).to_list()
     count = await MenuItem.find(filter).count()
     menu_items = [{
         "id": str(item.id),

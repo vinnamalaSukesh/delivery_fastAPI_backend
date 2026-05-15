@@ -9,7 +9,6 @@ class PaymentGateway(str, Enum):
     PAYPAL = "paypal"
 
 class ServerLocation(str, Enum):
-    LOCALHOST = "localhost"
     DOCKER = "docker"
     EXTERNAL = "external"
 
@@ -50,15 +49,15 @@ class Config(Document):
     max_delivery_distance_km: float = 5
 
     # Redis and Celery Configuration
-    redis_location: ServerLocation = ServerLocation.LOCALHOST
+    redis_location: ServerLocation = ServerLocation.DOCKER
     redis_host: str = "localhost"
     redis_port: int = 6379
     redis_password: Optional[str] = None
     
-    celery_location: ServerLocation = ServerLocation.LOCALHOST
+    celery_location: ServerLocation = ServerLocation.DOCKER
     celery_broker_url: Optional[str] = None  # Custom broker URL if external
 
-    file_storage_location: ServerLocation = ServerLocation.LOCALHOST
+    file_storage_location: ServerLocation = ServerLocation.DOCKER
     folder_name: Optional[str] = None  # Local path if using local storage
     
     # Cloud Storage Configuration

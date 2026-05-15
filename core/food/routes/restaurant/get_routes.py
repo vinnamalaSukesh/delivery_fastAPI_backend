@@ -40,7 +40,7 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
         restaurants= await Restaurant.find_many(Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
         
     elif role == Role.ADMIN:
-        regions = await Region.find(In(Region.admins, DBRef('users', PydanticObjectId(user['id'])))).to_list()
+        regions = await Region.find(In(Region.admins, [user['id']])).to_list()
         h3_indexes = []
         for region in regions:
             h3_indexes.extend(region.h3_indexes)
@@ -196,9 +196,7 @@ async def search_restaurants(query: str, filters: SearchFilters = Body(...)):
         ]
     }
     restaurants = await Restaurant.find_many(search_criteria).skip(filters.restaurant_offset).limit(filters.restaurant_limit).to_list()
-
     menu_categories = await MenuCategories.find_many({"name": {"$regex": query, "$options": "i"}}).to_list()
-    print(f'menu_categories: {menu_categories}')
     menu = await MenuItem.find_many({
         "status": "available",
         "$or": [

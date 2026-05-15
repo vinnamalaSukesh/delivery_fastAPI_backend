@@ -19,6 +19,7 @@ from bson import DBRef
 from ....services.celery_worker import send_welcome_email_task
 from ....common.models.globals import Config
 from ....config import settings
+import h3
 router = APIRouter()
 
 @router.post('/seller')
@@ -72,6 +73,7 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
             )
             tables_for_booking.append(new_table)
 
+    h3_index = h3.latlng_to_cell(restaurant.location_coordinates[0], restaurant.location_coordinates[1], 9)
     restaurant = Restaurant(
         store_code= f"REST-{nxt_seq:06d}",
         business_type= restaurant.business_type,
@@ -89,6 +91,7 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
         status= VerificationStatus.APPROVED if restaurant.verified else VerificationStatus.PENDING,
         owner= owner,
         store_manager = store_manager,
+        h3_index = h3_index,
 
         name = restaurant.name,
         description = restaurant.description,

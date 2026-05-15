@@ -1,14 +1,9 @@
 import os
-import smtplib
 from celery import Celery
-from email.message import EmailMessage
-from ..common.models.auth import User
-from ..common.models.order import Order
-from ..common.models.coupons import UserSegments
 from datetime import datetime, timedelta, timezone
 import asyncio
-from ..database import init_db
 from fastapi_mail import FastMail, MessageSchema, ConnectionConfig, MessageType
+from ..config import settings
 
 def get_redis_url():
     """
@@ -18,22 +13,19 @@ def get_redis_url():
     3. Default localhost
     """
     # Check if explicit broker URL is set (Docker or external)
-    broker_url = os.getenv("CELERY_BROKER_URL")
-    if broker_url:
-        return broker_url
+    if settings.celery_broker_url:
+        return settings.celery_broker_url
     
     # Build from individual components (localhost setup)
-    redis_host = os.getenv("REDIS_HOST", "localhost")
-    redis_port = os.getenv("REDIS_PORT", "6379")
-    redis_password = os.getenv("REDIS_PASSWORD", "")
-    
-    if redis_password:
-        return f"redis://:{redis_password}@{redis_host}:{redis_port}/0"
+    protocol = "rediss" if settings.redis_ssl else "redis"
+
+    if settings.redis_password:
+        auth = f"{settings.redis_username}:{settings.redis_password}" if settings.redis_username else f":{settings.redis_password}"
+        return f"{protocol}://{auth}@{settings.redis_host}:{settings.redis_port}/0"
     else:
-        return f"redis://{redis_host}:{redis_port}/0"
+        return f"{protocol}://{settings.redis_host}:{settings.redis_port}/0"
 
 REDIS_URL = get_redis_url()
-SMTP_HOST = os.getenv("SMTP_HOST", "localhost") 
 celery_app = Celery("worker", broker=REDIS_URL, backend=REDIS_URL)
 
 # FastMail configuration for Gmail with optimizations
@@ -50,24 +42,26 @@ mail_conf = ConnectionConfig(
     TIMEOUT = 60  # Add timeout to prevent hanging
 )
 
-@celery_app.task
-def send_welcome_email_task(to_email: str, name: str):
-    msg = EmailMessage()
-    msg.set_content(f"Hello {name},\n\nWelcome to our platform! Your seller account is ready.")
-    msg["Subject"] = "Welcome to the Platform"
-    msg["From"] = "admin@delivery.com"
-    msg["To"] = to_email
-
-    try:
-        with smtplib.SMTP(SMTP_HOST, 1025) as server:
-            server.send_message(msg)
-        return f"SUCCESS: Email sent to {to_email}"
-    except Exception as e:
-        print(f"SMTP Error: {e}")
-        raise e
-
 # Create a global FastMail instance to reuse connections
 fm = FastMail(mail_conf)
+
+@celery_app.task(name="core.services.celery_worker.send_welcome_email_task")
+def send_welcome_email_task(to_email: str, name: str):
+    subject = "Welcome to the Platform"
+    body_content = f"Hello {name},<br><br>Welcome to our platform! Your seller account is ready."
+    
+    message = MessageSchema(
+        subject=subject,
+        recipients=[to_email],
+        body=body_content,
+        subtype=MessageType.html
+    )
+    
+    async def send_async():
+        await fm.send_message(message)
+        
+    asyncio.run(send_async())
+    return f"SUCCESS: Email sent to {to_email}"
 
 @celery_app.task(name="core.services.celery_worker.send_gmail_task")
 def send_gmail_task(email_to: str, subject: str, body_content: str):
@@ -110,6 +104,12 @@ def update_user_coupon_assignments():
     return loop.run_until_complete(run_update_logic())
 
 async def run_update_logic():
+    # Import database models only when needed (not at module level)
+    from ..database import init_db
+    from ..common.models.auth import User
+    from ..common.models.order import Order
+    from ..common.models.coupons import UserSegments
+    
     await init_db()  # Ensure DB is initialized
     now = datetime.now(timezone.utc)
     

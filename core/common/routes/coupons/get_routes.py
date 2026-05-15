@@ -4,7 +4,7 @@ from ...models.coupons import Coupon
 from ....services.jwt import getCurrentUserId
 from ....services.http import *
 from ...models.auth import User, Role, Region
-from ...models.coupons import ItemTypes, UserSegments, CouponType
+from ...models.coupons import ItemTypes, UserSegments, CouponType, Wallet, GiftCard
 from bson import DBRef
 from pydantic import BaseModel
 from typing import Optional, List
@@ -13,6 +13,12 @@ from ....food.models.restaurant import Restaurant
 from ....food.models.menu import MenuCategories
 
 router = APIRouter()
+
+
+def _get_user_id(user):
+    return user.get('id') if isinstance(user, dict) else getattr(user, 'id', None)
+
+
 class Filters(BaseModel):
     regions: Optional[List[str]] = None
     item_type: Optional[ItemTypes] = None
@@ -20,15 +26,19 @@ class Filters(BaseModel):
     restaurants: Optional[List[Restaurant]] = None
 @router.post('/available')
 async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(...)):
-    if not user:
+    if not user or not user.get('id') or not user.get('roles'):
+        return UnauthorizedError('Unauthorized')
+
+    user_id = _get_user_id(user)
+    if not user_id:
         return UnauthorizedError('Unauthorized')
     
     if Role.SUPER_ADMIN in user['roles']:
         coupons = await Coupon.find_all().to_list()
         return coupons
     elif(Role.ADMIN in user['roles']):
-        user = await User.get(PydanticObjectId(user.id))
-        regions = await Region.find(user.id in Region.admins).first_or_none()
+        user_doc = await User.get(PydanticObjectId(user_id))
+        regions = await Region.find({"admins": user_id}).first_or_none()
         if not regions:
             return NotFoundError('No region found for the admin')
         
@@ -42,7 +52,7 @@ async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(
         coupons = await Coupon.find(query_conditions).to_list()
         return coupons
     elif(Role.SELLER in user['roles']):
-        own_restaurants = await Restaurant.find(Restaurant.owner == DBRef("users", PydanticObjectId(user.id))).to_list()
+        own_restaurants = await Restaurant.find(Restaurant.owner == DBRef("users", PydanticObjectId(user_id))).to_list()
         restaurant_ids = [restaurant.id for restaurant in own_restaurants]
 
         query_conditions = {
@@ -54,7 +64,9 @@ async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(
         coupons = await Coupon.find(query_conditions).to_list()
         return coupons
     else:
-        user = await User.get(PydanticObjectId(user.id))
+        user_doc = await User.get(PydanticObjectId(user_id))
+        if not user_doc:
+            return NotFoundError('User not found')
         now = datetime.now()
         
         #User specific coupons
@@ -68,7 +80,7 @@ async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(
         eligibility_or = [
             {
                 "type": CouponType.USER_SPECIFIC,
-                "user_segments": {"$in": user.segments or []}
+                "user_segments": {"$in": user_doc.user_segments or []}
             }
         ]
         # 3. Add filters "Additively" 
@@ -101,3 +113,32 @@ async def get_coupons(user = Depends(getCurrentUserId), filters: Filters = Body(
         
         coupons = await Coupon.find(query_conditions).to_list()
         return coupons
+
+@router.get('/wallet')
+async def get_wallet_balance(user = Depends(getCurrentUserId)): 
+    if not user:
+        return UnauthorizedError('Unauthorized')
+
+    user_id = user.get('id') if isinstance(user, dict) else getattr(user, 'id', None)
+    if not user_id:
+        return UnauthorizedError('Unauthorized')
+
+    wallet = await Wallet.find_one({"user.$id": PydanticObjectId(user_id)})
+    if not wallet:
+        user_doc = await User.get(PydanticObjectId(user_id))
+        if not user_doc:
+            return NotFoundError('User not found')
+        wallet = await Wallet(user=user_doc, balance=0, last_updated=datetime.now()).insert()
+    return wallet
+
+@router.get('/gift-cards')
+async def get_gift_cards(user = Depends(getCurrentUserId)):
+    if not user:
+        return UnauthorizedError('Unauthorized')
+
+    user_id = user.get('id') if isinstance(user, dict) else getattr(user, 'id', None)
+    if not user_id:
+        return UnauthorizedError('Unauthorized')
+
+    gift_cards = await GiftCard.find({"createdBy.$id": PydanticObjectId(user_id)}).to_list()
+    return gift_cards

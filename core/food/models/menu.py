@@ -37,7 +37,6 @@ class GlobalMenu(Document):
     is_veg : bool = True
     is_contains_egg : bool = False
     spice_level : SpiceLevel = SpiceLevel.NONE
-    images : Optional[List[str]] = []
     tax_rate : float = 0.0
 class MenuAddon(BaseModel):
     name : str

@@ -6,19 +6,50 @@ from ....services.http import UnauthorizedError, NotFoundError
 from ...models.restaurant import Restaurant
 from ...models.menu import MenuItem, GlobalMenu
 from bson import DBRef
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 class GlobalMenuNameFilter(BaseModel):
     query: str
+
+class GlobalMenuNameProjection(BaseModel):
+    id: PydanticObjectId = Field(alias="_id")
+    name: str
+
+
+async def _get_menu_item_by_id(item_id: str):
+    try:
+        object_id = PydanticObjectId(item_id)
+    except Exception:
+        return None
+
+    return await MenuItem.get(object_id)
+
+
+async def _get_global_menu_owner_ref(user: dict):
+    if 'store_manager' in user['roles']:
+        restaurant = await Restaurant.find_one(
+            Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id']))
+        )
+        if not restaurant:
+            return None
+        return restaurant.owner
+    return None
+
 @router.post('/global-menu-names')
 async def get_global_menu_names(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId), filter: GlobalMenuNameFilter = Body(...)):
-    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
+    if not user or 'store_manager' not in user['roles']:
         return UnauthorizedError('Authentication required to access global menu.')
     
-    menu_items = await GlobalMenu.find(GlobalMenu.owner == DBRef('users', PydanticObjectId(user['id'])), {"name": {"$regex": filter.query, "$options": "i"}}).skip(offset).limit(limit).to_list()
-    menu_names = [{ "name": item.name, "id": str(item.id)} for item in menu_items]
-    return menu_names
+    restaurant = await Restaurant.find_one(Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id'])))
+    if not restaurant:
+        return NotFoundError('Restaurant not found for the current user.')
+
+    menu_items = await GlobalMenu.find(
+        GlobalMenu.owner == restaurant.owner,
+        {"name": {"$regex": filter.query, "$options": "i"}}
+    ).project(GlobalMenuNameProjection).skip(offset).limit(limit).to_list()
+    return [{"id": str(item.id), "name": item.name} for item in menu_items]
 
 @router.post('/{restaurant_id}')
 async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 5, filters: MenuFilterSchema = Body(...), user = Depends(getCurrentUserId)):
@@ -84,18 +115,29 @@ async def get_menu_item(item_id: str):
 
 @router.get('/global-menu')
 async def get_global_menu(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId)):
-    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
+    if not user or 'store_manager' not in user['roles']:
         return UnauthorizedError('Authentication required to access global menu.')
-    
-    menu_items = await GlobalMenu.find(GlobalMenu.owner == DBRef('users', PydanticObjectId(user['id']))).skip(offset).limit(limit).to_list()
+
+    owner_ref = await _get_global_menu_owner_ref(user)
+    if not owner_ref:
+        return NotFoundError('Restaurant not found for the current user.')
+
+    menu_items = await GlobalMenu.find(GlobalMenu.owner == owner_ref).skip(offset).limit(limit).to_list()
     return menu_items
 
 @router.get('/global-menu/{item_id}')
 async def get_global_menu_item(item_id: str, user = Depends(getCurrentUserId)):
-    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
+    if not user or 'store_manager' not in user['roles']:
         return UnauthorizedError('Authentication required to access global menu.')
-    
-    menu_item = await GlobalMenu.find_one(GlobalMenu.id == PydanticObjectId(item_id), GlobalMenu.owner == DBRef('users', PydanticObjectId(user['id'])))
+
+    owner_ref = await _get_global_menu_owner_ref(user)
+    if not owner_ref:
+        return NotFoundError('Restaurant not found for the current user.')
+
+    menu_item = await GlobalMenu.find_one(
+        GlobalMenu.id == PydanticObjectId(item_id),
+        GlobalMenu.owner == owner_ref
+    )
     if not menu_item:
         return NotFoundError('Global menu item not found.')
     return menu_item

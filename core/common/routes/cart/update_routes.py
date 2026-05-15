@@ -12,10 +12,13 @@ from ....services.http import *
 router = APIRouter()
 @router.put("/{cart_type}/add")
 async def add_to_cart(cart_type: CartType, item: UpdateToCartItemSchema, user = Depends(getCurrentUserId)):
+    if not user or not user.get("id"):
+        return UnauthorizedError("Authentication required")
+
     cart = await Cart.find_one({"user": DBRef("users", PydanticObjectId(user["id"])), "type": cart_type})
-    user = await User.get(PydanticObjectId(user["id"]))
+    current_user = await User.get(PydanticObjectId(user["id"]))
     if not cart:
-        cart = await Cart(user=user, type=cart_type, items=[]).insert()
+        cart = await Cart(user=current_user, type=cart_type, items=[]).insert()
     restaurant = await Restaurant.get(PydanticObjectId(item.store))
     
     if not restaurant:
@@ -49,6 +52,9 @@ async def add_to_cart(cart_type: CartType, item: UpdateToCartItemSchema, user = 
 
 @router.put("/{cart_type}/update")
 async def remove_from_cart(cart_type: CartType, item: UpdateToCartItemSchema, user = Depends(getCurrentUserId)):
+    if not user or not user.get("id"):
+        return UnauthorizedError("Authentication required")
+
     cart = await Cart.find_one({"user": DBRef("users", PydanticObjectId(user["id"])), "type": cart_type})
     if not cart:
         return NotFoundError("Cart not found")
@@ -69,6 +75,9 @@ async def remove_from_cart(cart_type: CartType, item: UpdateToCartItemSchema, us
 
 @router.put("/{cart_type}/remove")
 async def remove_from_cart(cart_type: CartType, items: BulkRemoveFromCartSchema, user = Depends(getCurrentUserId)):
+    if not user or not user.get("id"):
+        return UnauthorizedError("Authentication required")
+
     cart = await Cart.find_one({"user": DBRef("users", PydanticObjectId(user["id"])), "type": cart_type})
     if not cart:
         return NotFoundError("Cart not found")

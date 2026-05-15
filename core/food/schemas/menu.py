@@ -85,5 +85,4 @@ class UpdateGlobalMenuItemSchema(BaseModel):
     is_veg : bool
     is_contains_egg : bool
     spice_level : SpiceLevel
-    images : List[str] = []
     tax_rate : float

@@ -15,8 +15,9 @@ import time
 import os
 from .utils import translator
 from typing import Optional
+from .common.models.globals import Config, ServerLocation
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # key_path = os.path.join(BASE_DIR, "firebase_key.json")
 # cred = credentials.Certificate(key_path)
 # initialize_app(cred, {
@@ -30,11 +31,25 @@ def get_lang(accept_language: Optional[str] = Header(None)):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.redis = Redis(host=settings.redis_host, port=settings.redis_port, decode_responses=True)
     app.state.http_client = httpx.AsyncClient()
+    
+    # 1. Initialize DB FIRST so we can query the Config model
     await init_db()
+    
+    # 2. Fetch the latest configuration from the database dynamically
+    config = await Config.get_instance()
+    
+    # 3. Check if the admin chose EXTERNAL or LOCALHOST for Redis
+    if config and config.redis_location == ServerLocation.EXTERNAL:
+        # Use DB credentials
+        app.state.redis = Redis(host=config.redis_host, port=config.redis_port, password=config.redis_password, decode_responses=True)
+        print("✅ Redis initialized dynamically via DB Config")
+    else:
+        # Fallback to localhost/env setup
+        app.state.redis = Redis(host=settings.redis_host, port=settings.redis_port, password=settings.redis_password, decode_responses=True)
+        print("✅ Redis initialized via Environment variables (Local)")
+
     await seed_super_admin()
-    print("Application startup: Redis and HTTP client and Database initialized.")
     try:
         yield
     finally:
@@ -59,7 +74,7 @@ counter = 0
 async def welcome():
     return {"message": "Welcome to the FastAPI application!"}
 
-@app.get('/test-mailhog')
-async def test_mailhog():
+@app.get('/test-email')
+async def test_email():
     send_welcome_email_task.delay('sukesh@example.com', 'Sukesh')
-    return {"message": "Welcome to the FastAPI application!"}
+    return {"message": "Test email task queued successfully!"}

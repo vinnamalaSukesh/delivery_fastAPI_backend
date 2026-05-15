@@ -38,6 +38,7 @@ class Store(BaseModel):
     closing_time: str
     operating_days: List[str]
     location_coordinates: List[float]
+    h3_index: str
     is_open: bool = False
     status: VerificationStatus
     owner: Link[User]

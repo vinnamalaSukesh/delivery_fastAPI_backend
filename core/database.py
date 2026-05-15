@@ -21,7 +21,7 @@ MODELS = [User, Config, Region, BankDetails, Address,
          Restaurant, StaffRoles,
          GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
          Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review, ItemRating,
-         Coupon, GiftCard, Transactions
+         Coupon, GiftCard, Transaction, Wallet
         ]
 
 async def init_db():

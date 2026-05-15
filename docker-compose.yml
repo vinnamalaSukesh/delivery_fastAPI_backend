@@ -1,80 +1,127 @@
 services:
+  # ============================================
+  # REDIS (Message Broker)
+  # ============================================
   redis:
     image: redis:latest
     ports:
-      - "6379:6379"  # Expose to localhost for FastAPI connection
+      - "6379:6379"
     networks:
       - server_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
+  # ============================================
+  # MAILHOG (Local SMTP / Email Testing)
+  # ============================================
   mailhog:
     image: mailhog/mailhog:latest
     platform: linux/amd64
     ports:
       - "1025:1025"
-      - "8025:8025"  # Web UI accessible from localhost
+      - "8025:8025"   # Web UI → http://localhost:8025
     networks:
       - server_network
+    restart: unless-stopped
 
   # ============================================
-  # CELERY WORKER & BEAT (Docker Mode)
+  # MINIO (File Storage — S3-compatible)
   # ============================================
-  # Uncomment these services if you want to run Celery in Docker containers.
-  # This is recommended for production or when you want everything managed by Docker.
-  #
-  # To use Docker mode:
-  # 1. Uncomment the celery and celery_beat services below
-  # 2. Set redis_location to "docker" in Super Admin Settings
-  # 3. Set celery_location to "docker" in Super Admin Settings
-  # 4. Run: docker-compose up -d
-  #
-  # celery:
-  #   build: .
-  #   command: celery -A core.services.celery_worker:celery_app worker --loglevel=info
-  #   volumes:
-  #     - .:/app  # Mount current directory so celery can import your app code
-  #     - /app/.venv  # Prevent local macOS .venv from overriding the container's Linux .venv
-  #   env_file: .env
-  #   environment:
-  #     - CELERY_BROKER_URL=redis://redis:6379/0
-  #     - SMTP_HOST=mailhog
-  #     - PYTHONPATH=/app
-  #   depends_on:
-  #     - redis
-  #   networks:
-  #     - server_network
-  #   restart: unless-stopped
-
-  # celery_beat:
-  #   build: .
-  #   command: celery -A core.services.celery_worker:celery_app beat --loglevel=info
-  #   volumes:
-  #     - .:/app  # Mount current directory for beat schedule access
-  #     - /app/.venv  # Prevent local macOS .venv from overriding the container's Linux .venv
-  #   env_file: .env
-  #   environment:
-  #     - CELERY_BROKER_URL=redis://redis:6379/0
-  #     - PYTHONPATH=/app
-  #   depends_on:
-  #     - redis
-  #   networks:
-  #     - server_network
-  #   restart: unless-stopped
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"   # S3 API endpoint
+      - "9001:9001"   # Web console → http://localhost:9001
+    environment:
+      - MINIO_ROOT_USER=minioadmin          # Change in production
+      - MINIO_ROOT_PASSWORD=minioadmin123   # Change in production
+    volumes:
+      - minio_data:/data
+    networks:
+      - server_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # ============================================
-  # FLOWER (Celery Monitoring)
+  # CELERY WORKER
+  # Runs tasks from your localhost code via volume mount
   # ============================================
-  # Flower provides a web UI to monitor Celery workers and tasks.
-  # Access at http://localhost:5555
-  flower:
-    image: mher/flower
+  celery:
+    build: .                          # Uses your local Dockerfile
+    command: celery -A core.services.celery_worker:celery_app worker --loglevel=info --concurrency=4
+    volumes:
+      - .:/app                        # ← Mounts your localhost folder into the container
+      - /app/.venv                    # Keeps the container's Linux .venv intact
+    env_file: .env
     environment:
       - CELERY_BROKER_URL=redis://redis:6379/0
-    ports:
-      - "5555:5555"  # Web UI accessible from localhost
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin123
+      - PYTHONPATH=/app
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
     networks:
       - server_network
+    restart: unless-stopped
+
+  # ============================================
+  # CELERY BEAT (Scheduled Tasks)
+  # ============================================
+  celery_beat:
+    build: .
+    command: celery -A core.services.celery_worker:celery_app beat --loglevel=info
+    volumes:
+      - .:/app                        # ← Same localhost folder mount
+      - /app/.venv
+    env_file: .env
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - PYTHONPATH=/app
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - server_network
+    restart: unless-stopped
+
+  # ============================================
+  # FLOWER (Celery Monitoring UI)
+  # ============================================
+  flower:
+    image: mher/flower:latest
+    command: celery flower --broker=redis://redis:6379/0 --port=5555
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - FLOWER_BASIC_AUTH=admin:admin123   # Optional: remove to disable auth
+    ports:
+      - "5555:5555"   # Web UI → http://localhost:5555
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - server_network
+    restart: unless-stopped
+
+# ============================================
+# NAMED VOLUMES
+# ============================================
+volumes:
+  minio_data:
+    driver: local
 
 networks:
   server_network:

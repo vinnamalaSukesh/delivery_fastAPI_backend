@@ -5,6 +5,7 @@ from typing import List, Optional
 from enum import Enum
 from ...common.models.auth import User
 from .restaurant import Restaurant
+
 class MenuCategories(Document):
     name : str
     class Settings:

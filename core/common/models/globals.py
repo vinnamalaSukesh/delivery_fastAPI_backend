@@ -18,7 +18,7 @@ class CloudProvider(str, Enum):
     AZURE_BLOB = "azure_blob"
     CLOUDFLARE_R2 = "cloudflare_r2"
     DIGITAL_OCEAN = "digital_ocean"
-
+    CLOUDINARY = "cloudinary"
 class Config(Document):
     id: str = Field(default="global_config", alias="_id")
     app_name: str = "Sattvic foods"
@@ -53,14 +53,13 @@ class Config(Document):
     redis_host: str = "localhost"
     redis_port: int = 6379
     redis_password: Optional[str] = None
-    
-    celery_location: ServerLocation = ServerLocation.DOCKER
-    celery_broker_url: Optional[str] = None  # Custom broker URL if external
+    redis_username: Optional[str] = None
+    redis_ssl: bool = False
 
-    file_storage_location: ServerLocation = ServerLocation.DOCKER
-    folder_name: Optional[str] = None  # Local path if using local storage
-    
-    # Cloud Storage Configuration
+    celery_location: ServerLocation = ServerLocation.DOCKER
+    celery_broker_url: Optional[str] = None  # Full broker URL for external (e.g. rediss://:pass@host:6380/0)
+
+    file_storage_location: ServerLocation = ServerLocation.DOCKER    
     file_storage_cloud_provider: Optional[CloudProvider] = None  # Which cloud provider to use
     
     # AWS S3 / S3-Compatible (Cloudflare R2, DigitalOcean Spaces, MinIO)
@@ -79,6 +78,9 @@ class Config(Document):
     azure_account_key: Optional[str] = None  # Azure Storage Account Key
     azure_connection_string: Optional[str] = None  # Alternative to account_name + account_key
     azure_container_name: Optional[str] = None  # Azure Container Name
+
+    # Cloudinary (cloud_provider_api_key = api_key, cloud_provider_secret_key = api_secret)
+    cloudinary_cloud_name: Optional[str] = None  # Cloudinary cloud name
 
     @classmethod
     async def get_instance(cls) -> "Config":

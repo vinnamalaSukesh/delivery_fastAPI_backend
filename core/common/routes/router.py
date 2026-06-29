@@ -54,3 +54,6 @@ coupons_router = APIRouter(prefix='/coupons', tags=['Coupons'])
 coupons_router.include_router(coupons_get_router)
 coupons_router.include_router(coupons_update_router)
 router.include_router(coupons_router)
+
+from .file.routes import router as file_router
+router.include_router(file_router)

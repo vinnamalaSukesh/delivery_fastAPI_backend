@@ -1,9 +1,9 @@
 from fastapi import FastAPI, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .database import init_db
 from .router import router
-from redis.asyncio import Redis
 import httpx
 from contextlib import asynccontextmanager
 from .services.seeders import seed_super_admin
@@ -13,9 +13,13 @@ from .services.celery_worker import send_welcome_email_task
 # from firebase_admin import credentials, db, initialize_app
 import time
 import os
+from pathlib import Path
 from .utils import translator
 from typing import Optional
 from .common.models.globals import Config, ServerLocation
+from .services.redis_service import get_redis_service
+from .services.celery_service import get_celery_service
+from .services.celery_worker import celery_app
 
 # BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # key_path = os.path.join(BASE_DIR, "firebase_key.json")
@@ -32,22 +36,24 @@ def get_lang(accept_language: Optional[str] = Header(None)):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.http_client = httpx.AsyncClient()
-    
+
     # 1. Initialize DB FIRST so we can query the Config model
     await init_db()
-    
+
     # 2. Fetch the latest configuration from the database dynamically
     config = await Config.get_instance()
-    
-    # 3. Check if the admin chose EXTERNAL or LOCALHOST for Redis
-    if config and config.redis_location == ServerLocation.EXTERNAL:
-        # Use DB credentials
-        app.state.redis = Redis(host=config.redis_host, port=config.redis_port, password=config.redis_password, decode_responses=True)
-        print("✅ Redis initialized dynamically via DB Config")
-    else:
-        # Fallback to localhost/env setup
-        app.state.redis = Redis(host=settings.redis_host, port=settings.redis_port, password=settings.redis_password, decode_responses=True)
-        print("✅ Redis initialized via Environment variables (Local)")
+
+    # 3. Initialize Redis via the dynamic service (Docker or external cloud)
+    redis_service = get_redis_service(config)
+    app.state.redis = redis_service.create_client()
+    location = "external cloud" if config.redis_location == ServerLocation.EXTERNAL else "Docker/env"
+    print(f"✅ Redis initialized via {location} ({redis_service.get_url()})")
+
+    # 4. Reconfigure Celery producer to use the correct broker (Docker or external cloud)
+    celery_service = get_celery_service(config)
+    celery_service.apply_to_app(celery_app)
+    location = "external cloud" if config.celery_location == ServerLocation.EXTERNAL else "Docker/env"
+    print(f"✅ Celery broker configured via {location}")
 
     await seed_super_admin()
     try:

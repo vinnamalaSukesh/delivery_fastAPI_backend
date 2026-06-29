@@ -1,15 +1,23 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from ...models.globals import Config
+from ....services.jwt import getCurrentUserId
+from ....services.http import UnauthorizedError
 
 router = APIRouter()
+
 @router.put("/config")
-async def update_config(updated_config: Config):
+async def update_config(updated_config: Config, user=Depends(getCurrentUserId)):
+    if not user or 'super_admin' not in user['roles']:
+        return UnauthorizedError("Only super admins can update config.")
+
     config = await Config.get_instance()
+
+    # App settings
+    config.app_name = updated_config.app_name
+    config.app_logo = updated_config.app_logo
     config.food_delivery_allowed = updated_config.food_delivery_allowed
     config.grocery_delivery_allowed = updated_config.grocery_delivery_allowed
     config.pharmacy_delivery_allowed = updated_config.pharmacy_delivery_allowed
-    config.app_name = updated_config.app_name
-    config.app_logo = updated_config.app_logo
     config.take_away_allowed = updated_config.take_away_allowed
     config.table_booking_allowed = updated_config.table_booking_allowed
     config.theme = updated_config.theme
@@ -26,5 +34,32 @@ async def update_config(updated_config: Config):
     config.maintenance_mode = updated_config.maintenance_mode
     config.min_order_value = updated_config.min_order_value
     config.max_delivery_distance_km = updated_config.max_delivery_distance_km
+
+    # Redis / Celery
+    config.redis_location = updated_config.redis_location
+    config.redis_host = updated_config.redis_host
+    config.redis_port = updated_config.redis_port
+    config.redis_password = updated_config.redis_password
+    config.redis_username = updated_config.redis_username
+    config.redis_ssl = updated_config.redis_ssl
+    config.celery_location = updated_config.celery_location
+    config.celery_broker_url = updated_config.celery_broker_url
+
+    # File storage
+    config.file_storage_location = updated_config.file_storage_location
+    config.file_storage_cloud_provider = updated_config.file_storage_cloud_provider
+    config.cloud_provider_api_key = updated_config.cloud_provider_api_key
+    config.cloud_provider_secret_key = updated_config.cloud_provider_secret_key
+    config.cloud_provider_bucket_name = updated_config.cloud_provider_bucket_name
+    config.cloud_provider_region = updated_config.cloud_provider_region
+    config.cloud_provider_endpoint_url = updated_config.cloud_provider_endpoint_url
+    config.gcp_service_account_json = updated_config.gcp_service_account_json
+    config.gcp_project_id = updated_config.gcp_project_id
+    config.azure_account_name = updated_config.azure_account_name
+    config.azure_account_key = updated_config.azure_account_key
+    config.azure_connection_string = updated_config.azure_connection_string
+    config.azure_container_name = updated_config.azure_container_name
+    config.cloudinary_cloud_name = updated_config.cloudinary_cloud_name
+
     await config.save()
     return config

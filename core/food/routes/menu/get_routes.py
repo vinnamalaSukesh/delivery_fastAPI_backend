@@ -68,11 +68,11 @@ async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 5, filters:
         
     if filters.selected_categories and len(filters.selected_categories) > 0:
         search_criteria['category'] = {
-            '$in': [DBRef('MenuCategories', PydanticObjectId(cat_id)) for cat_id in filters.selected_categories]
+            '$in': [DBRef('menu_categories', PydanticObjectId(cat_id)) for cat_id in filters.selected_categories]
         }
         
-    if filters.spice_level != 'none' and filters.spice_level is not None:
-        search_criteria['spice_level'] = filters.spice_level
+    if filters.spice_levels:
+        search_criteria['spice_level'] = {'$in': [s.value for s in filters.spice_levels]}
         
     if filters.search:
         search_criteria['name'] = {'$regex': filters.search, '$options': 'i'}
@@ -115,15 +115,30 @@ async def get_menu_item(item_id: str):
 
 @router.get('/global-menu')
 async def get_global_menu(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId)):
-    if not user or 'store_manager' not in user['roles']:
+    print("User:", user)
+    if not user or ('store_manager' not in user['roles'] and 'seller' not in user['roles']):
         return UnauthorizedError('Authentication required to access global menu.')
 
-    owner_ref = await _get_global_menu_owner_ref(user)
-    if not owner_ref:
-        return NotFoundError('Restaurant not found for the current user.')
-
-    menu_items = await GlobalMenu.find(GlobalMenu.owner == owner_ref).skip(offset).limit(limit).to_list()
-    return menu_items
+    user_ref = DBRef('users', PydanticObjectId(user['id']))
+    if 'store_manager' in user['roles']:
+        restaurant = await Restaurant.find_one(Restaurant.store_manager == user_ref)
+        global_menu = []
+        
+        if not restaurant:
+            return NotFoundError('Restaurant not found for the current user.')
+        owner_id = restaurant.owner.ref.id
+        global_menu = await GlobalMenu.find(GlobalMenu.owner == DBRef('users', owner_id)).skip(offset).limit(limit).to_list()
+        if not global_menu:
+            return NotFoundError('Global menu not found for the current user.')
+        
+    elif 'seller' in user['roles']:
+        global_menu = await GlobalMenu.find(GlobalMenu.owner == user_ref).skip(offset).limit(limit).to_list()
+        if not global_menu:
+            return NotFoundError('Global menu not found for the current user.')
+    else:
+        return UnauthorizedError('User does not have access to global menu.')
+    
+    return global_menu
 
 @router.get('/global-menu/{item_id}')
 async def get_global_menu_item(item_id: str, user = Depends(getCurrentUserId)):

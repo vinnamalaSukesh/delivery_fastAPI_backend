@@ -75,7 +75,7 @@ class MenuFilterSchema(BaseModel):
     is_contains_egg: Optional[bool] = None
     in_stock: Optional[bool] = None
     selected_categories: Optional[List[PydanticObjectId]] = None
-    spice_level: Optional[SpiceLevel] = None
+    spice_levels: Optional[List[SpiceLevel]] = None
     min_price: Optional[float] = None
     max_price: Optional[float] = None
 class UpdateGlobalMenuItemSchema(BaseModel):

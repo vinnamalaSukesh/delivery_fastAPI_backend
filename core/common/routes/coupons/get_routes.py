@@ -21,7 +21,7 @@ def _get_user_id(user):
 
 class Filters(BaseModel):
     regions: Optional[List[str]] = None
-    item_type: Optional[ItemTypes] = None
+    # item_type: Optional[ItemTypes] = None  neglecting this because we are implementing only food delivery for now
     item_categories: Optional[List[MenuCategories]] = None
     restaurants: Optional[List[Restaurant]] = None
 @router.post('/available')

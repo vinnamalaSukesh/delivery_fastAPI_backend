@@ -57,3 +57,8 @@ router.include_router(coupons_router)
 
 from .file.routes import router as file_router
 router.include_router(file_router)
+
+from .reviews.get_routes import router as reviews_get_router
+from .reviews.update_routes import router as reviews_update_router
+router.include_router(reviews_get_router)
+router.include_router(reviews_update_router)

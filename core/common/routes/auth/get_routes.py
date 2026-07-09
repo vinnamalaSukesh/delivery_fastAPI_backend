@@ -2,6 +2,7 @@ from beanie import PydanticObjectId
 from beanie.operators import In
 from fastapi import APIRouter, Depends, Request, Body
 from fastapi.responses import JSONResponse
+from datetime import datetime, timezone
 from ....services.http import UnauthorizedError
 from ...schemas.auth import LoginPayload
 from ....services.jwt import create_access_token, create_refresh_token, getCurrentUserId, verify_refresh_token
@@ -29,14 +30,14 @@ async def login(payload: LoginPayload):
         key="access_token", 
         value=access_token, 
         httponly=True,
-        max_age=30*60,  # 30 minutes
+        max_age=15*60,  # 15 minutes
         secure=False,  # Set to True in production with HTTPS
         samesite="lax",
         path="/"
     )
     response.set_cookie(
-        key="refresh_token", 
-        value=refresh_token, 
+        key="refresh_token",
+        value=refresh_token,
         httponly=True,
         max_age=30*24*60*60,  # 30 days
         secure=False,  # Set to True in production with HTTPS
@@ -55,7 +56,7 @@ async def get_profile(user = Depends(getCurrentUserId)):
         return {"error": "User not found"}
     del user.hashed_password
     del user.is_active
-    del user.last_login
+    del user.last_active
     del user.created_at
     user.roles.remove('customer')
     return user
@@ -65,26 +66,33 @@ async def refresh_token(request: Request):
     token = request.cookies.get("refresh_token")
     if not token:
         return {"error": "Refresh token missing"}
-    user = verify_refresh_token(token)
-    if not user:
+    payload = verify_refresh_token(token)
+    if not payload:
         return {"error": "Invalid refresh token"}
-    if 'roles' not in user:
-        user['roles'] = ['customer']
-    access_token = create_access_token(data={"id": str(user['id']), "roles": user['roles']})
-    refresh_token = create_refresh_token(data={"id": str(user['id']), "roles": user['roles']})
+    if 'roles' not in payload:
+        payload['roles'] = ['customer']
+
+    user = await User.get(PydanticObjectId(payload['id']))
+    if not user:
+        return {"error": "User not found"}
+    user.last_active = datetime.now(timezone.utc)
+    await user.save()
+
+    access_token = create_access_token(data={"id": str(payload['id']), "roles": payload['roles']})
+    refresh_token = create_refresh_token(data={"id": str(payload['id']), "roles": payload['roles']})
     response = JSONResponse(content={"message": "Tokens refreshed"})
     response.set_cookie(
-        key="access_token", 
-        value=access_token, 
+        key="access_token",
+        value=access_token,
         httponly=True,
-        max_age=30*60,  # 30 minutes
+        max_age=15*60,  # 15 minutes
         secure=False,  # Set to True in production with HTTPS
         samesite="lax",
         path="/"
     )
     response.set_cookie(
-        key="refresh_token", 
-        value=refresh_token, 
+        key="refresh_token",
+        value=refresh_token,
         httponly=True,
         max_age=30*24*60*60,  # 30 days
         secure=False,  # Set to True in production with HTTPS
@@ -112,7 +120,7 @@ async def get_seller_profile(payload: SellerProfileSchema = Body(...), user = De
         return {"error": "Seller not found"}
     del user.hashed_password
     del user.is_active
-    del user.last_login
+    del user.last_active
     del user.created_at
     return user
 
@@ -126,7 +134,7 @@ async def get_customer_profile(user = Depends(getCurrentUserId)):
         return {"error": "User not found"}
     del user.hashed_password
     del user.is_active
-    del user.last_login
+    del user.last_active
     del user.created_at
     del user.roles
     return user

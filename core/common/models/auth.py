@@ -40,9 +40,10 @@ class User(Document):
     phone: str
     hashed_password: Optional[str] = None
     profile_pic: Optional[str] = None
+    language: Optional[str] = "en"
     roles: List[Role]
     is_active: bool
-    last_login: Optional[datetime] = None
+    last_active: Optional[datetime] = None
     user_segments: Optional[List[UserSegments]] = None
     created_at: datetime
     class Settings:

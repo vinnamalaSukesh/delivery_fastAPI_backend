@@ -13,6 +13,10 @@ class BusinessType(str, Enum):
     PROPRIETARY_OUTLET = "proprietary_outlet"
     LICENSED_FRANCHISE = "licensed_franchise"
     EXTERNAL_MERCHANT = "external_merchant"
+
+class LocationCoordinates(BaseModel):
+    long: float
+    lat: float
 class Store(BaseModel):
     store_code: str
     name: str
@@ -37,7 +41,7 @@ class Store(BaseModel):
     opening_time: str
     closing_time: str
     operating_days: List[str]
-    location_coordinates: List[float]
+    location_coordinates: LocationCoordinates
     h3_index: str
     is_open: bool = False
     status: VerificationStatus

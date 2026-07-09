@@ -131,19 +131,26 @@ async def verify_payment(payment_id: str, order_id: str, signature: str):
                 )
                 token_resp.raise_for_status()
                 access_token = token_resp.json()["access_token"]
-                
-                # Retrieve the order to check if it was successfully COMPLETED
-                order_resp = await client.get(
-                    f"{base_url}/v2/checkout/orders/{payment_id}",
-                    headers={"Authorization": f"Bearer {access_token}"}
+                headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"}
+
+                # The buyer has only approved the order so far; it must be captured
+                # to actually move funds before it's considered paid.
+                capture_resp = await client.post(
+                    f"{base_url}/v2/checkout/orders/{payment_id}/capture",
+                    headers=headers
                 )
-                try:
+                if capture_resp.status_code == 422:
+                    # Already captured (e.g. a retried verification) - treat as success
+                    # if the order shows COMPLETED, rather than failing idempotent retries.
+                    order_resp = await client.get(
+                        f"{base_url}/v2/checkout/orders/{payment_id}",
+                        headers=headers
+                    )
                     order_resp.raise_for_status()
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"PayPal verification failed: {e.response.text}")
-                    raise e
-                    
-                return order_resp.json().get("status") == "COMPLETED"
+                    return order_resp.json().get("status") == "COMPLETED"
+
+                capture_resp.raise_for_status()
+                return capture_resp.json().get("status") == "COMPLETED"
         except httpx.HTTPError as e:
             logger.error(f"PayPal API error during payment verification for {payment_id}: {e}")
             return False

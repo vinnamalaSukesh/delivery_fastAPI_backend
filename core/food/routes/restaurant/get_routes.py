@@ -13,8 +13,14 @@ from ....services.jwt import getCurrentUserId
 from beanie.operators import In
 from bson import DBRef
 from beanie import PydanticObjectId
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from ....common.models.store import LocationCoordinates
 router = APIRouter()
+
+class RestaurantProjection(BaseModel):
+    id: PydanticObjectId = Field(alias='_id')
+    name: str
+    location_coordinates: LocationCoordinates
 
 class Filters(BaseModel):
     offset: int | None = 0
@@ -32,6 +38,10 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
     if not user and role in [Role.SELLER, Role.ADMIN]:
         return UnauthorizedError("Unauthorized Access")
     
+    if role == Role.SUPER_ADMIN:
+        restaurants = await Restaurant.find().project(RestaurantProjection).to_list()
+        return restaurants
+
     restaurants = []
     if role == Role.SELLER:
         restaurants= await Restaurant.find_many(Restaurant.owner == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
@@ -84,7 +94,7 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
                             "type": "Point",
                             "coordinates": [filters.longitude, filters.latitude]
                         },
-                        "$maxDistance": 5000
+                        "$maxDistance": 50000
                     }
                 }
             })

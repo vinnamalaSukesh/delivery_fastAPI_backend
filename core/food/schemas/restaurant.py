@@ -2,7 +2,7 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime
-from ...common.models.store import VerificationStatus, BusinessType    
+from ...common.models.store import VerificationStatus, BusinessType, LocationCoordinates
 
 class Tables(BaseModel):
     capacity: int
@@ -34,7 +34,7 @@ class RegisterRestaurantSchema(BaseModel):
     state: str
     pincode: str
     google_maps_link: str
-    location_coordinates: List[float]
+    location_coordinates: LocationCoordinates
     contact_no: str
     opening_time: str
     closing_time: str
@@ -80,7 +80,7 @@ class UpdateRestaurantSchema(BaseModel):
     state: Optional[str] = None
     pincode: Optional[str] = None
     google_maps_link: Optional[str] = None
-    location_coordinates: Optional[List[float]] = None
+    location_coordinates: LocationCoordinates
     contact_no: Optional[str] = None
     opening_time: Optional[str] = None
     closing_time: Optional[str] = None

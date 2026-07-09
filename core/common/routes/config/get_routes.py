@@ -15,6 +15,7 @@ class PublicConfig(BaseModel):
     pharmacy_delivery_allowed: bool
     take_away_allowed: bool
     table_booking_allowed: bool
+    payment_gateway: str
     support_email: str
     support_phone: str
     whatsapp_number: str
@@ -31,6 +32,6 @@ class PublicConfig(BaseModel):
 @router.get("/config")
 async def get_config(user=Depends(getCurrentUserId)):
     config = await Config.get_instance()
-    if user and 'super_admin' in user.get('roles', []):
+    if user and 'super_admin' in (user.get('roles') or []):
         return config
     return PublicConfig(**config.model_dump())

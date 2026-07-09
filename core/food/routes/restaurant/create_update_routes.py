@@ -73,7 +73,7 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
             )
             tables_for_booking.append(new_table)
 
-    h3_index = h3.latlng_to_cell(restaurant.location_coordinates[0], restaurant.location_coordinates[1], 9)
+    h3_index = h3.latlng_to_cell(restaurant.location_coordinates.lat, restaurant.location_coordinates.long, 9)
     restaurant = Restaurant(
         store_code= f"REST-{nxt_seq:06d}",
         business_type= restaurant.business_type,
@@ -144,7 +144,7 @@ async def update_restaurant_status(restaurant_id: str, payload: RestaurantStatus
 
 @router.put('/restaurant/{restaurant_id}')
 async def update_restaurant_details(restaurant_id: str, payload: UpdateRestaurantSchema, user=Depends(getCurrentUserId)):
-    if not user or Role.STORE_MANAGER not in user['roles']:
+    if not user or Role.SELLER not in user['roles']:
         return UnauthorizedError('Unauthorized Access')
     print(f'Updating restaurant {restaurant_id} with data: {payload}')
     restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id))
@@ -196,3 +196,4 @@ async def toggle_restaurant_open_status(restaurant_id: str, user=Depends(getCurr
     restaurant.is_open = not restaurant.is_open
     await restaurant.save()
     return {"message": "Restaurant open status toggled successfully", "restaurant_id": str(restaurant.id), "is_open": restaurant.is_open}
+

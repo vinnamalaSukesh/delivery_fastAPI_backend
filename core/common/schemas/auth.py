@@ -27,6 +27,9 @@ class UpdateAdminPayload(BaseModel):
     phone: Optional[str] = None
     password: Optional[str] = None
 
+class UpdateLanguagePayload(BaseModel):
+    language: str
+
 class LoginPayload(BaseModel):
     email: str
     password: str

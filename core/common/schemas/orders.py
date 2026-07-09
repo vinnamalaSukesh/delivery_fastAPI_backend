@@ -3,6 +3,7 @@ from typing import List, Optional
 from beanie import PydanticObjectId
 from .cart import AddonGroup
 from typing import Dict, Any
+from ..models.order import OrderType, OrderFor, PaymentMethod, OrderStatus
 
 class OrderItem(BaseModel):
     item: PydanticObjectId
@@ -14,16 +15,18 @@ class OrderItem(BaseModel):
     metadata: Dict[str, Any] = {}
 
 class OrderCreate(BaseModel):
-    order_type: str
-    order_for: str
-    payment_method: str
+    order_type: OrderType
+    order_for: OrderFor
+    payment_method: PaymentMethod
     transaction_id: Optional[str] = None
     items: List[OrderItem]
     items_price: float
     tax_fee: float = 0.0
     delivery_fee: float = 0.0
     platform_fee: float = 0.0
-    coupons_discount: float = 0.0
+    coupon_discount: float = 0.0
+    coupon_code: Optional[str] = None
+    wallet_amount_used: float = 0.0
     total_price: float
     final_price: float
 

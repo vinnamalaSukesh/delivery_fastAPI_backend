@@ -12,8 +12,7 @@ class CreateReviewSchema(BaseModel):
     order: str
     rating: int
     delivery_rating: Optional[int] = None
-    delivery_partner: Optional[str] = None
-    text: Optional[str] = None 
+    text: Optional[str] = None
     images: Optional[List[str]] = []
     items: Optional[List[ItemRating]] = []
 

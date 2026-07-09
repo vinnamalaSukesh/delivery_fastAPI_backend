@@ -5,6 +5,7 @@ from ....services.jwt import getCurrentUserId
 from ....services.http import UnauthorizedError, NotFoundError
 from ...models.restaurant import Restaurant
 from ...models.menu import MenuItem, GlobalMenu
+from ....common.models.globals import GlobalCatalog
 from bson import DBRef
 from pydantic import BaseModel, Field
 
@@ -115,7 +116,7 @@ async def get_menu_item(item_id: str):
 
 @router.get('/global-menu')
 async def get_global_menu(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId)):
-    print("User:", user)
+    print(f"User: {user}")
     if not user or ('store_manager' not in user['roles'] and 'seller' not in user['roles']):
         return UnauthorizedError('Authentication required to access global menu.')
 
@@ -127,7 +128,10 @@ async def get_global_menu(offset: int = 0, limit: int = 10, user = Depends(getCu
         if not restaurant:
             return NotFoundError('Restaurant not found for the current user.')
         owner_id = restaurant.owner.ref.id
-        global_menu = await GlobalMenu.find(GlobalMenu.owner == DBRef('users', owner_id)).skip(offset).limit(limit).to_list()
+        if restaurant.business_type == 'franchise' or restaurant.business_type == 'external_merchant':
+            global_menu = await GlobalMenu.find(GlobalMenu.owner == DBRef('users', owner_id)).skip(offset).limit(limit).to_list()
+        else:
+            global_menu = await GlobalCatalog.find().skip(offset).limit(limit).to_list() 
         if not global_menu:
             return NotFoundError('Global menu not found for the current user.')
         

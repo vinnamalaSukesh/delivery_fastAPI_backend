@@ -74,13 +74,16 @@ class Order(Document):
     delivery_fee: float = 0.0
     platform_fee: float = 0.0
     coupons_discount: float = 0.0
+    coupon_code: Optional[str] = None
     gift_card_discount: float = 0.0
+    wallet_amount_used: float = 0.0
     total_price: float # Price before applying discounts
     final_price: float # Price after applying discounts
     currency: str = "INR"
     
     payment_method: PaymentMethod = PaymentMethod.CASH
     payment_status: PaymentStatus = PaymentStatus.PENDING
+    transaction_id: Optional[str] = None
 
     order_type: OrderType = OrderType.DELIVERY
     order_for: OrderFor = OrderFor.FOOD

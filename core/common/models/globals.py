@@ -39,6 +39,9 @@ class Config(Document):
     currency: str = "INR"
     timezone : str = "Asia/Kolkata"
 
+    enabled_languages: List[str] = ["en", "es", "ar"]
+    default_language: str = "en"
+
     youtube_link: Optional[str] = None
     instagram_link: Optional[str] = None
     facebook_link: Optional[str] = None

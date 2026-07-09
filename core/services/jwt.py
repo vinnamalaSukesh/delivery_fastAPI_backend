@@ -8,7 +8,7 @@ from ..common.models.auth import User
 def create_access_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
     now = datetime.now(timezone.utc)
-    future_time = now + (expires_delta or timedelta(minutes=30))
+    future_time = now + (expires_delta or timedelta(minutes=15))
     expire_timestamp = int(future_time.timestamp()) 
 
     if "roles" in to_encode and isinstance(to_encode["roles"], list):
@@ -73,8 +73,4 @@ async def getCurrentUserId(request: Request):
     if not payload:
         return None
     user = await User.get(PydanticObjectId(payload.get("id"))) if payload else None
-    if user:
-        user.last_login = datetime.utcnow()
-        await user.save()
-
     return { "id": PydanticObjectId(payload.get("id")), "roles": payload.get("roles"), "email": user.email, "phone": user.phone, "name": user.name } if user else None

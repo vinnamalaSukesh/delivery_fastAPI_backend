@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends
-from ...models.order import RestaurantOrder, ItemRating
+from ...models.order import RestaurantOrder, Order
 from ....food.models.menu import MenuItem
 from ....food.models.restaurant import Restaurant
 from ...schemas.reviews import CreateReviewSchema
-from ...models.review import Review
+from ...models.review import Review, ItemRating
 from ....services.jwt import getCurrentUserId
 from bson import DBRef
 from beanie import PydanticObjectId
@@ -11,27 +11,32 @@ from ....services.http import *
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 @router.post('/create')
-async def create_review(review: CreateReviewSchema, user: str = Depends(getCurrentUserId)):
+async def create_review(payload: CreateReviewSchema, user: dict = Depends(getCurrentUserId)):
     if not user:
         return UnauthorizedError("User must be logged in to submit a review")
-    order = await RestaurantOrder.get(PydanticObjectId(review.order))
-    if not order:
+    sub_order = await RestaurantOrder.get(PydanticObjectId(payload.order))
+    if not sub_order:
         return NotFoundError("Order not found")
-    if str(order.user.ref.id) != user:
+    parent_order = await Order.get(sub_order.order.ref.id)
+    if not parent_order or str(parent_order.user.ref.id) != str(user["id"]):
         return UnauthorizedError("User can only review their own orders")
+
+    existing_review = await Review.find_one(Review.order == DBRef("restaurant_orders", PydanticObjectId(payload.order)))
+    if existing_review:
+        return ConflictError("This order has already been reviewed")
+
     review = Review(
-        user=DBRef("users", PydanticObjectId(user)),
-        restaurant=DBRef("restaurants", PydanticObjectId(review.restaurant)),
-        order=DBRef("restaurant_orders", PydanticObjectId(review.order)),
-        rating=review.rating,
-        delivery_rating=review.delivery_rating,
-        delivery_partner=DBRef("delivery_partners", PydanticObjectId(review.delivery_partner)) if review.delivery_partner else None,
-        text=review.text,
-        images=review.images
+        user=DBRef("users", PydanticObjectId(user["id"])),
+        restaurant=DBRef("restaurants", PydanticObjectId(payload.restaurant)),
+        order=DBRef("restaurant_orders", PydanticObjectId(payload.order)),
+        rating=payload.rating,
+        delivery_rating=payload.delivery_rating,
+        text=payload.text,
+        images=payload.images
     )
-    
+
     await review.insert()
-    for item in review.items:
+    for item in payload.items:
         item_rating = ItemRating(
             item=DBRef("menu_items", PydanticObjectId(item.item)),
             item_name=item.item_name,
@@ -42,14 +47,14 @@ async def create_review(review: CreateReviewSchema, user: str = Depends(getCurre
         await item_rating.insert()
         menu_item = await MenuItem.get(PydanticObjectId(item.item))
         if menu_item:
-            menu_item.total_rating = (menu_item.total_rating * menu_item.review_count + item.rating) / (menu_item.review_count + 1)
+            menu_item.rating = (menu_item.rating * menu_item.review_count + item.rating) / (menu_item.review_count + 1)
             menu_item.review_count += 1
             await menu_item.save()
-    restaurant = await Restaurant.get(PydanticObjectId(review.restaurant))
+
+    restaurant = await Restaurant.get(PydanticObjectId(payload.restaurant))
     if restaurant:
-        restaurant.total_rating = (restaurant.total_rating * restaurant.review_count + review.rating) / (restaurant.review_count + 1)
+        restaurant.rating = (restaurant.rating * restaurant.review_count + payload.rating) / (restaurant.review_count + 1)
         restaurant.review_count += 1
         await restaurant.save()
 
     return {"message": "Review created successfully", "review_id": str(review.id)}
-

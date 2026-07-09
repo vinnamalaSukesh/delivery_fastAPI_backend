@@ -19,3 +19,4 @@ async def get_cart(cart_type: CartType, user = Depends(getCurrentUserId)):
         cart = await Cart(user=user, type=cart_type, items=[]).insert()
     del cart.user
     return cart
+

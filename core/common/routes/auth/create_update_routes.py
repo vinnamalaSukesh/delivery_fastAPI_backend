@@ -6,7 +6,8 @@ from redis.asyncio import Redis
 from twilio.rest import Client
 from bson import DBRef
 from ...models.auth import User, Role
-from ....services.http import ConflictError, NotFoundError, UnauthorizedError
+from ...models.globals import Config
+from ....services.http import ConflictError, NotFoundError, UnauthorizedError, BadRequestError
 from ....services.jwt import create_access_token, create_refresh_token, getCurrentUserId
 from ....services.otp import generate_otp, send_sms
 from ...schemas.auth import *
@@ -40,6 +41,22 @@ async def update_customer_info(payload: UpdateCustomerPayload = Body(...), reque
         user.profile_pic = payload.profile_pic
     await user.save()
     return {"message": "Customer information updated successfully."}
+
+@router.put('/me/language')
+async def update_my_language(payload: UpdateLanguagePayload, user=Depends(getCurrentUserId)):
+    if not user:
+        return UnauthorizedError('You must be logged in to update your language preference.')
+
+    config = await Config.get_instance()
+    if payload.language not in config.enabled_languages:
+        return BadRequestError(f'Language "{payload.language}" is not enabled on this platform.')
+
+    user_doc = await User.get(user['id'])
+    if not user_doc:
+        return NotFoundError('User not found.')
+    user_doc.language = payload.language
+    await user_doc.save()
+    return user_doc
 
 @router.post("/send-otp")
 async def send_otp(payload: OTPRequest, request: Request):

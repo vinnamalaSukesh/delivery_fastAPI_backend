@@ -20,7 +20,6 @@ class Review(Document):
     order: Link[RestaurantOrder] 
     rating: int = Field(ge=1, le=5) 
     delivery_rating: Optional[int] = Field(default=None, ge=1, le=5)
-    delivery_partner: Optional[Link[DeliveryPartner]] = None 
 
     text: Optional[str] = None 
     images: List[str] = Field(default_factory=list)

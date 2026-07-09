@@ -33,6 +33,7 @@ class Config(Document):
     payment_gateway: PaymentGateway = PaymentGateway.RAZORPAY
     razorpay_key_id: Optional[str] = None
     razorpay_key_secret: Optional[str] = None
+    razorpay_webhook_secret: Optional[str] = None
     stripe_key_id: Optional[str] = None
     stripe_key_secret: Optional[str] = None
     paypal_key_id: Optional[str] = None

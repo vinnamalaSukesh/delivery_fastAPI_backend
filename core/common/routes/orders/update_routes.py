@@ -27,6 +27,38 @@ router = APIRouter()
 PRICE_TOLERANCE = 0.01
 
 
+async def mark_order_paid(order: Order, order_id: str, transaction_id: str):
+    """Shared by the client-driven /verify-payment route and the Razorpay webhook."""
+    order.payment_status = PaymentStatus.PAID
+    order.transaction_id = transaction_id
+    order.status = OrderStatus.PENDING
+    order.updated_at = datetime.now(timezone.utc)
+    await order.save()
+
+    restaurant_orders = await RestaurantOrder.find(
+        RestaurantOrder.order == DBRef('orders', PydanticObjectId(order_id))
+    ).to_list()
+
+    for restaurant_order in restaurant_orders:
+        restaurant_order.status = OrderStatus.PENDING
+        await restaurant_order.save()
+
+    # Send payment confirmation email in the background
+    try:
+        user_doc = await order.user.fetch()
+        if user_doc and user_doc.email:
+            send_payment_confirmation_email.delay(
+                user_email=user_doc.email,
+                user_name=user_doc.full_name or user_doc.email.split('@')[0],
+                order_id=str(order.id),
+                order_total=float(order.final_price)
+            )
+            logger.info(f"Payment confirmation email task queued for order {order.id}")
+    except Exception as e:
+        # Log error but don't fail the payment verification
+        logger.error(f"Failed to queue payment confirmation email: {str(e)}")
+
+
 def _matches(a: float, b: float) -> bool:
     return abs(float(a) - float(b)) <= PRICE_TOLERANCE
 
@@ -498,37 +530,8 @@ async def verify_order_payment(
         if not payment_verified:
             return BadRequestError('Payment verification failed')
 
-        # Update order status and payment details
-        order.payment_status = PaymentStatus.PAID
-        order.transaction_id = transaction_id
-        order.status = OrderStatus.PENDING
-        order.updated_at = datetime.now(timezone.utc)
-        await order.save()
-        
-        # Update all restaurant orders status
-        restaurant_orders = await RestaurantOrder.find(
-            RestaurantOrder.order == DBRef('orders', PydanticObjectId(order_id))
-        ).to_list()
-        
-        for restaurant_order in restaurant_orders:
-            restaurant_order.status = OrderStatus.PENDING
-            await restaurant_order.save()
-        
-        # Send payment confirmation email in the background
-        try:
-            user_doc = await User.get(PydanticObjectId(user['id']))
-            if user_doc and user_doc.email:
-                send_payment_confirmation_email.delay(
-                    user_email=user_doc.email,
-                    user_name=user_doc.full_name or user_doc.email.split('@')[0],
-                    order_id=str(order.id),
-                    order_total=float(order.final_price)
-                )
-                logger.info(f"Payment confirmation email task queued for order {order.id}")
-        except Exception as e:
-            # Log error but don't fail the payment verification
-            logger.error(f"Failed to queue payment confirmation email: {str(e)}")
-        
+        await mark_order_paid(order, order_id, transaction_id)
+
         return {
             'message': 'Payment verified successfully',
             'order_id': str(order.id),

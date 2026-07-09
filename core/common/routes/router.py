@@ -62,3 +62,6 @@ from .reviews.get_routes import router as reviews_get_router
 from .reviews.update_routes import router as reviews_update_router
 router.include_router(reviews_get_router)
 router.include_router(reviews_update_router)
+
+from .webhooks.razorpay_routes import router as razorpay_webhook_router
+router.include_router(razorpay_webhook_router)

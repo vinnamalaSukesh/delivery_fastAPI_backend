@@ -56,6 +56,6 @@ class Settings(BaseSettings):
     super_admin_password: str
     super_admin_phone: str
     super_admin_name: str
-    model_config = SettingsConfigDict(env_file=".env")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()

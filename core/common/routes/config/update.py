@@ -24,6 +24,7 @@ async def update_config(updated_config: Config, user=Depends(getCurrentUserId)):
     config.payment_gateway = updated_config.payment_gateway
     config.razorpay_key_id = updated_config.razorpay_key_id
     config.razorpay_key_secret = updated_config.razorpay_key_secret
+    config.razorpay_webhook_secret = updated_config.razorpay_webhook_secret
     config.stripe_key_id = updated_config.stripe_key_id
     config.stripe_key_secret = updated_config.stripe_key_secret
     config.paypal_key_id = updated_config.paypal_key_id

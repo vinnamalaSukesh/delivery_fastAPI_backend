@@ -14,7 +14,6 @@ from ....services.jwt import getCurrentUserId
 from ....services.http import *
 from ...schemas.orders import OrderCreate
 from ....services.payments import create_order as create_payment_order, verify_payment
-from ....config import settings
 from bson import DBRef
 from beanie import PydanticObjectId
 from datetime import datetime, timezone
@@ -379,7 +378,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
 
             if gateway == PaymentGateway.STRIPE:
                 base_response.update({
-                    'key_id': settings.stripe_key_id,  # publishable key
+                    'key_id': global_config.stripe_key_id,  # publishable key
                     'client_secret': payment_order['client_secret'],
                     'payment_intent_id': payment_order['id'],
                     'amount': payment_order['amount'],  # already in the smallest unit
@@ -389,14 +388,14 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
                 # PayPal's order response has no flat amount/currency fields (they're
                 # nested under purchase_units), so use the authoritative order totals.
                 base_response.update({
-                    'client_id': settings.paypal_key_id,
+                    'client_id': global_config.paypal_key_id,
                     'paypal_order_id': payment_order['id'],
                     'amount': parent_order.final_price,
                     'currency': parent_order.currency,
                 })
             else:  # RAZORPAY
                 base_response.update({
-                    'key_id': settings.razorpay_key_id,
+                    'key_id': global_config.razorpay_key_id,
                     'razorpay_order_id': payment_order['id'],
                     'amount': payment_order['amount'],  # already in the smallest unit (paise)
                     'currency': payment_order['currency'],

@@ -56,15 +56,6 @@ class Settings(BaseSettings):
     super_admin_password: str
     super_admin_phone: str
     super_admin_name: str
-    
-    # Payment Gateway Configuration
-    stripe_key_id: str
-    stripe_key_secret: str
-    razorpay_key_id: str
-    razorpay_key_secret: str
-    paypal_key_id: str
-    paypal_key_secret: str
-
     model_config = SettingsConfigDict(env_file=".env")
 
 settings = Settings()

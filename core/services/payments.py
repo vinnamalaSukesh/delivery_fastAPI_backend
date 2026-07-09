@@ -9,7 +9,9 @@ logger = logging.getLogger(__name__)
 async def create_order(amount: int, currency: str, receipt: str):
     global_config = await Config.get_instance()
     if global_config.payment_gateway == PaymentGateway.RAZORPAY:
-        client = razorpay.Client(auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
+        if not global_config.razorpay_key_id or not global_config.razorpay_key_secret:
+            raise ValueError("Razorpay keys are not configured.")
+        client = razorpay.Client(auth=(global_config.razorpay_key_id, global_config.razorpay_key_secret))
         order_data = {
             "amount": amount * 100,  # Amount in paise
             "currency": currency,
@@ -18,9 +20,9 @@ async def create_order(amount: int, currency: str, receipt: str):
         }
         order = client.order.create(data=order_data)
         return order
-    
+
     elif global_config.payment_gateway == PaymentGateway.STRIPE:
-        if not hasattr(settings, 'stripe_key_secret') or not settings.stripe_key_secret:
+        if not global_config.stripe_key_secret:
             raise ValueError("Stripe secret key is not configured.")
         try:
             # Stripe uses PaymentIntents. The amount is in the smallest currency unit (e.g., paise for INR).
@@ -28,26 +30,26 @@ async def create_order(amount: int, currency: str, receipt: str):
                 amount=amount * 100,  # Amount in paise
                 currency=currency.lower(),
                 metadata={'receipt': receipt},
-                api_key=settings.stripe_key_secret
+                api_key=global_config.stripe_key_secret
             )
             # Return a dictionary that is compatible with your frontend needs
             return {
-                'id': payment_intent.id, 
+                'id': payment_intent.id,
                 'client_secret': payment_intent.client_secret,
                 'amount': payment_intent.amount,
                 'currency': payment_intent.currency
             }
         except Exception as e:
             raise e
-    
+
     elif global_config.payment_gateway == PaymentGateway.PAYPAL:
-        if not hasattr(settings, 'paypal_key_id') or not settings.paypal_key_secret:
+        if not global_config.paypal_key_id or not global_config.paypal_key_secret:
             raise ValueError("PayPal keys are not configured.")
-        
+
         base_url = "https://api-m.paypal.com" if settings.is_production else "https://api-m.sandbox.paypal.com"
-        
+
         async with httpx.AsyncClient() as client:
-            auth = httpx.BasicAuth(settings.paypal_key_id, settings.paypal_key_secret)
+            auth = httpx.BasicAuth(global_config.paypal_key_id, global_config.paypal_key_secret)
             token_resp = await client.post(
                 f"{base_url}/v1/oauth2/token",
                 data={"grant_type": "client_credentials"},
@@ -87,7 +89,9 @@ async def create_order(amount: int, currency: str, receipt: str):
 async def verify_payment(payment_id: str, order_id: str, signature: str):
     global_config = await Config.get_instance()
     if global_config.payment_gateway == PaymentGateway.RAZORPAY:
-        client = razorpay.Client(auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
+        if not global_config.razorpay_key_id or not global_config.razorpay_key_secret:
+            raise ValueError("Razorpay keys are not configured.")
+        client = razorpay.Client(auth=(global_config.razorpay_key_id, global_config.razorpay_key_secret))
         params_dict = {
             'razorpay_order_id': order_id,
             'razorpay_payment_id': payment_id,
@@ -98,14 +102,14 @@ async def verify_payment(payment_id: str, order_id: str, signature: str):
             return True
         except razorpay.errors.SignatureVerificationError:
             return False
-    
+
     elif global_config.payment_gateway == PaymentGateway.STRIPE:
-        if not hasattr(settings, 'stripe_key_secret') or not settings.stripe_key_secret:
+        if not global_config.stripe_key_secret:
             raise ValueError("Stripe secret key is not configured.")
         try:
             payment_intent = stripe.PaymentIntent.retrieve(
                 payment_id,
-                api_key=settings.stripe_key_secret
+                api_key=global_config.stripe_key_secret
             )
             return payment_intent.status == 'succeeded'
         except stripe.error.StripeError as e:
@@ -114,16 +118,16 @@ async def verify_payment(payment_id: str, order_id: str, signature: str):
         except Exception as e:
             logger.error(f"Unexpected error during Stripe payment verification for {payment_id}: {e}")
             return False
-    
+
     elif global_config.payment_gateway == PaymentGateway.PAYPAL:
-        if not hasattr(settings, 'paypal_key_id') or not settings.paypal_key_secret:
+        if not global_config.paypal_key_id or not global_config.paypal_key_secret:
             raise ValueError("PayPal keys are not configured.")
-        
+
         base_url = "https://api-m.paypal.com" if settings.is_production else "https://api-m.sandbox.paypal.com"
-        
+
         try:
             async with httpx.AsyncClient() as client:
-                auth = httpx.BasicAuth(settings.paypal_key_id, settings.paypal_key_secret)
+                auth = httpx.BasicAuth(global_config.paypal_key_id, global_config.paypal_key_secret)
                 token_resp = await client.post(
                     f"{base_url}/v1/oauth2/token",
                     data={"grant_type": "client_credentials"},

@@ -31,6 +31,12 @@ class Config(Document):
     table_booking_allowed: bool = True
     theme: str = "#00796B"
     payment_gateway: PaymentGateway = PaymentGateway.RAZORPAY
+    razorpay_key_id: Optional[str] = None
+    razorpay_key_secret: Optional[str] = None
+    stripe_key_id: Optional[str] = None
+    stripe_key_secret: Optional[str] = None
+    paypal_key_id: Optional[str] = None
+    paypal_key_secret: Optional[str] = None
 
     support_email: str = ""
     support_phone: str = ""

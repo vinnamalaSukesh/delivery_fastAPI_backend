@@ -1,6 +1,5 @@
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Body, Request, Depends
-from fastapi.responses import JSONResponse
 from datetime import datetime, timezone
 from redis.asyncio import Redis
 from twilio.rest import Client
@@ -20,14 +19,10 @@ twilio_client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
 redis_client: Redis = None
 
 @router.put('/update')
-async def update_customer_info(payload: UpdateCustomerPayload = Body(...), request: Request = None):
-    token = request.cookies.get("access_token")
-    if not token:
-        raise UnauthorizedError('Access token is missing.')
-    user_details = await getCurrentUserId(token)
+async def update_customer_info(payload: UpdateCustomerPayload = Body(...), user_details = Depends(getCurrentUserId)):
     if not user_details:
         raise UnauthorizedError('Invalid access token.')
-    if user_details['id'] != str(payload.user_id):
+    if str(user_details['id']) != str(payload.user_id):
         raise UnauthorizedError('You are not authorized to update this user information.')
     
     user = await User.get(payload.user_id)
@@ -114,12 +109,12 @@ async def verify_otp_and_login(payload: OTPVerify, request: Request):
         await user.insert()
     access_token = create_access_token({"id": str(user.id)})
     refresh_token = create_refresh_token({"id": str(user.id)})
-    response = JSONResponse(content={"message": "OTP verified successfully.", "user_id": str(user.id)})
-    
-    response.set_cookie(key="access_token", value=access_token, httponly=True)
-    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True)
-    
-    return response
+    return {
+        "message": "OTP verified successfully.",
+        "user_id": str(user.id),
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+    }
 class RemoveStaffPayload(BaseModel):
     phone: str
 @router.post('/{restaurant_id}/remove-staff')

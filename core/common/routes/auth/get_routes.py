@@ -1,11 +1,10 @@
 from beanie import PydanticObjectId
 from beanie.operators import In
 from fastapi import APIRouter, Depends, Request, Body
-from fastapi.responses import JSONResponse
 from datetime import datetime, timezone
 from ....services.http import UnauthorizedError
 from ...schemas.auth import LoginPayload
-from ....services.jwt import create_access_token, create_refresh_token, getCurrentUserId, verify_refresh_token
+from ....services.jwt import create_access_token, create_refresh_token, getCurrentUserId, verify_refresh_token, get_bearer_token
 from ...models.auth import User
 from pydantic import BaseModel
 import bcrypt
@@ -18,33 +17,14 @@ from bson import DBRef
 @router.post('/login')
 async def login(payload: LoginPayload):
     user = await User.find_one(User.email == payload.email)
-    
+
     if not user:
         return UnauthorizedError('User not found')
     if not bcrypt.checkpw(payload.password.encode('utf-8'), user.hashed_password.encode('utf-8')):
         return {"error": "Invalid password"}
     access_token = create_access_token(data={"id": str(user.id), "roles": user.roles})
     refresh_token = create_refresh_token(data={"id": str(user.id), "roles": user.roles})
-    response = JSONResponse(content={"message": "Login successful"})
-    response.set_cookie(
-        key="access_token", 
-        value=access_token, 
-        httponly=True,
-        max_age=15*60,  # 15 minutes
-        secure=False,  # Set to True in production with HTTPS
-        samesite="lax",
-        path="/"
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        max_age=30*24*60*60,  # 30 days
-        secure=False,  # Set to True in production with HTTPS
-        samesite="lax",
-        path="/"
-    )
-    return response
+    return {"message": "Login successful", "access_token": access_token, "refresh_token": refresh_token}
 
 @router.get("/profile")
 async def get_profile(user = Depends(getCurrentUserId)):
@@ -63,50 +43,28 @@ async def get_profile(user = Depends(getCurrentUserId)):
 
 @router.get("/refresh-token")
 async def refresh_token(request: Request):
-    token = request.cookies.get("refresh_token")
+    token = get_bearer_token(request)
     if not token:
-        return {"error": "Refresh token missing"}
+        return UnauthorizedError('Refresh token missing')
     payload = verify_refresh_token(token)
     if not payload:
-        return {"error": "Invalid refresh token"}
+        return UnauthorizedError('Invalid refresh token')
     if 'roles' not in payload:
         payload['roles'] = ['customer']
 
     user = await User.get(PydanticObjectId(payload['id']))
     if not user:
-        return {"error": "User not found"}
+        return NotFoundError('User not found')
     user.last_active = datetime.now(timezone.utc)
     await user.save()
 
     access_token = create_access_token(data={"id": str(payload['id']), "roles": payload['roles']})
     refresh_token = create_refresh_token(data={"id": str(payload['id']), "roles": payload['roles']})
-    response = JSONResponse(content={"message": "Tokens refreshed"})
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        max_age=15*60,  # 15 minutes
-        secure=False,  # Set to True in production with HTTPS
-        samesite="lax",
-        path="/"
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        max_age=30*24*60*60,  # 30 days
-        secure=False,  # Set to True in production with HTTPS
-        samesite="lax",
-        path="/"
-    )
-    return response
+    return {"message": "Tokens refreshed", "access_token": access_token, "refresh_token": refresh_token}
 
 @router.get('/logout')
 async def logout():
-    response = JSONResponse(content={"message": "Logged out"})
-    response.delete_cookie(key="access_token")
-    response.delete_cookie(key="refresh_token")
-    return response
+    return {"message": "Logged out"}
 
 class SellerProfileSchema(BaseModel):
     phone: str

@@ -31,6 +31,7 @@ class DockerRedisService(RedisService):
             host=settings.redis_host,
             port=settings.redis_port,
             password=settings.redis_password or None,
+            ssl=settings.redis_ssl,
             decode_responses=True,
         )
 

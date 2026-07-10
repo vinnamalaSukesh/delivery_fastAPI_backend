@@ -65,8 +65,14 @@ def verify_refresh_token(token: str):
         print(f"JWT Decoding Error: {str(e)}") 
         return None
     
+def get_bearer_token(request: Request) -> str | None:
+    auth = request.headers.get("authorization")
+    if not auth or not auth.lower().startswith("bearer "):
+        return None
+    return auth.split(" ", 1)[1]
+
 async def getCurrentUserId(request: Request):
-    token = request.cookies.get("access_token")
+    token = get_bearer_token(request)
     if not token:
         return None
     payload = verify_access_token(token)

@@ -8,6 +8,8 @@ from ...models.menu import MenuItem, GlobalMenu
 from ....common.models.globals import GlobalCatalog
 from bson import DBRef
 from pydantic import BaseModel, Field
+from ....common.models.staff import StoreType
+from ....services.staff import get_staff_store_ids
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 class GlobalMenuNameFilter(BaseModel):
@@ -29,9 +31,10 @@ async def _get_menu_item_by_id(item_id: str):
 
 async def _get_global_menu_owner_ref(user: dict):
     if 'store_manager' in user['roles']:
-        restaurant = await Restaurant.find_one(
-            Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id']))
-        )
+        restaurant_ids = await get_staff_store_ids(user['id'], Role.STORE_MANAGER, StoreType.RESTAURANT)
+        if not restaurant_ids:
+            return None
+        restaurant = await Restaurant.get(restaurant_ids[0])
         if not restaurant:
             return None
         return restaurant.owner
@@ -41,8 +44,9 @@ async def _get_global_menu_owner_ref(user: dict):
 async def get_global_menu_names(offset: int = 0, limit: int = 10, user = Depends(getCurrentUserId), filter: GlobalMenuNameFilter = Body(...)):
     if not user or 'store_manager' not in user['roles']:
         return UnauthorizedError('Authentication required to access global menu.')
-    
-    restaurant = await Restaurant.find_one(Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id'])))
+
+    restaurant_ids = await get_staff_store_ids(user['id'], Role.STORE_MANAGER, StoreType.RESTAURANT)
+    restaurant = await Restaurant.get(restaurant_ids[0]) if restaurant_ids else None
     if not restaurant:
         return NotFoundError('Restaurant not found for the current user.')
 
@@ -122,9 +126,10 @@ async def get_global_menu(offset: int = 0, limit: int = 10, user = Depends(getCu
 
     user_ref = DBRef('users', PydanticObjectId(user['id']))
     if 'store_manager' in user['roles']:
-        restaurant = await Restaurant.find_one(Restaurant.store_manager == user_ref)
+        restaurant_ids = await get_staff_store_ids(user['id'], Role.STORE_MANAGER, StoreType.RESTAURANT)
+        restaurant = await Restaurant.get(restaurant_ids[0]) if restaurant_ids else None
         global_menu = []
-        
+
         if not restaurant:
             return NotFoundError('Restaurant not found for the current user.')
         owner_id = restaurant.owner.ref.id

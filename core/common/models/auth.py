@@ -23,6 +23,7 @@ class Role(str, Enum):
     ADMIN = "admin"  #Manger assigned to specific region will see dashboard of that region and manage it
     SELLER = "seller" #Store owner in marketplace model will see dashboard of their store and manage it
     STORE_MANAGER = 'store_manager' #Manager assigned to specific store in marketplace model will see dashboard of that store and manage it
+    STAFF = 'staff'
     CUSTOMER = "customer" #Customers
     DELIVERY_PERSON = "delivery_person" #Delivery person in delivery model will see dashboard of their deliveries and manage it, also can see earnings and payout details
 

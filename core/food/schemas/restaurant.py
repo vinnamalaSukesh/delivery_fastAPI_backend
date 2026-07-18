@@ -19,7 +19,6 @@ class VerificationHistory(BaseModel):
 
 class RegisterRestaurantSchema(BaseModel):
     user_id: Optional[PydanticObjectId | str] = None
-    store_manager_id: Optional[PydanticObjectId | str] = None
 
     name: str
     description: str

@@ -4,6 +4,7 @@ from .config import settings
 from .common.models.auth import *
 from .common.models.globals import *
 from .common.models.store import *
+from .common.models.staff import *
 from .food.models.restaurant import *
 from .food.models.menu import *
 from .common.models.bank import *

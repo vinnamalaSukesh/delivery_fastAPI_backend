@@ -52,13 +52,7 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
         owner = await User.get(PydanticObjectId(restaurant.user_id))
     if not owner:
         return NotFoundError("User not found")
-    
-    store_manager = None
-    if restaurant.store_manager_id:
-        store_manager = await User.get(PydanticObjectId(restaurant.store_manager_id))
-        if not store_manager:
-            return NotFoundError("Store manager not found")
-    
+
     nxt_seq = await get_next_sequence_id("restaurant_counter")
 
     tables_for_booking = []
@@ -90,7 +84,6 @@ async def create_restaurant(restaurant: RegisterRestaurantSchema, user=Depends(g
         is_open= restaurant.is_open if hasattr(restaurant, 'is_open') else False,
         status= VerificationStatus.APPROVED if restaurant.verified else VerificationStatus.PENDING,
         owner= owner,
-        store_manager = store_manager,
         h3_index = h3_index,
 
         name = restaurant.name,
@@ -148,12 +141,12 @@ async def update_restaurant_details(restaurant_id: str, payload: UpdateRestauran
         return UnauthorizedError('Unauthorized Access')
     print(f'Updating restaurant {restaurant_id} with data: {payload}')
     restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id))
-    if not restaurant:#, Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id'])
+    if not restaurant:
         return NotFoundError("Restaurant not found")
 
-    RESTAURANT_FIELDS = {'store_manager_id', 'name', 'description', 'business_type', 'cuisine_types', 'search_tags', 'is_pure_veg', 'average_prep_time', 
-                        'pricing_for_two', 'min_order_value', 'packaging_charges', 'location_coordinates', 'fssai_number', 
-                        'fssai_certificate', 'gst_number', 'commission_rate', 'franchise_fee', 'full_address', 'landmark', 'city', 'state', 'pincode', 
+    RESTAURANT_FIELDS = {'name', 'description', 'business_type', 'cuisine_types', 'search_tags', 'is_pure_veg', 'average_prep_time',
+                        'pricing_for_two', 'min_order_value', 'packaging_charges', 'location_coordinates', 'fssai_number',
+                        'fssai_certificate', 'gst_number', 'commission_rate', 'franchise_fee', 'full_address', 'landmark', 'city', 'state', 'pincode',
                         'google_maps_link', 'contact_no', 'opening_time', 'closing_time', 'operating_days', 'is_open', 'cover_image',
                         'menu_images', 'kitchen_images', 'interior_images', 'food_images', 'allow_table_booking', 'allow_take_away',
                         'status', 'rating', 'review_count'
@@ -163,16 +156,6 @@ async def update_restaurant_details(restaurant_id: str, payload: UpdateRestauran
         return {"message": "No changes detected"}
     save_restaurant = False
 
-    # Handle store manager update
-    if 'store_manager_id' in incoming_updates:
-        if incoming_updates['store_manager_id']:
-            store_manager = await User.get(PydanticObjectId(incoming_updates['store_manager_id']))
-            if not store_manager:
-                return NotFoundError("Store manager not found")
-            restaurant.store_manager = store_manager
-        else:
-            restaurant.store_manager = None
-        save_restaurant = True
     for key in incoming_updates:
         if key in RESTAURANT_FIELDS:
             setattr(restaurant, key, incoming_updates[key])

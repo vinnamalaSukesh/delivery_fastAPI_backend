@@ -20,6 +20,13 @@ class RegisterAdminPayload(BaseModel):
     password: str
     role: Literal[Role.SELLER, Role.STORE_MANAGER]
     
+class AddStaffPayload(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+    password: str
+    role: Literal[Role.STORE_MANAGER, Role.STAFF] = Role.STAFF
+
 class UpdateAdminPayload(BaseModel):
     user_id: PydanticObjectId
     name: Optional[str] = None
@@ -33,6 +40,19 @@ class UpdateLanguagePayload(BaseModel):
 class LoginPayload(BaseModel):
     email: str
     password: str
+
+class StaffVerifyPayload(BaseModel):
+    email: EmailStr
+    password: str
+
+class StaffSetPinPayload(BaseModel):
+    email: EmailStr
+    pin: str
+    verify_token: str
+
+class StaffPinVerifyPayload(BaseModel):
+    email: EmailStr
+    pin: str
 
 class DeliverPartnerRegisterPayload(BaseModel):
     name: str

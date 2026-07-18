@@ -8,6 +8,9 @@ from ....services.http import UnauthorizedError, NotFoundError
 from ...models.restaurant import Restaurant
 from ...models.menu import MenuItem, MenuCategories, MenuItemVariant, GlobalMenu
 from bson import DBRef
+from ....common.models.staff import StoreType
+from ....services.staff import is_store_staff
+from ....common.models.auth import Role
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 @router.post('/{restaurant_id}/add')
@@ -15,8 +18,8 @@ async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId
     if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
         return UnauthorizedError('User not authorized to add menu items.')
     
-    restaurant = await Restaurant.find_one({'_id': PydanticObjectId(restaurant_id), 'store_manager': DBRef('users', PydanticObjectId(user['id']))})
-    if not restaurant: 
+    restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
+    if not restaurant or not await is_store_staff(user['id'], restaurant.id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]):
         return NotFoundError('Restaurant not found.')
     menu_category = await MenuCategories.get(PydanticObjectId(item.category))
     global_menu = await GlobalMenu.get(PydanticObjectId(item.global_menu)) if item.global_menu else None
@@ -89,12 +92,8 @@ async def update_menu_item(item_id: str = Path(...), user = Depends(getCurrentUs
     if not menu_item:
         return NotFoundError('Menu item not found.')
 
-    user_id = PydanticObjectId(user['id'])
-    restaurant = await Restaurant.find_one(
-        Restaurant.id == PydanticObjectId(menu_item.restaurant.ref.id),
-        Restaurant.store_manager == DBRef('users', PydanticObjectId(user_id))
-    )
-    if not restaurant:
+    restaurant_id = PydanticObjectId(menu_item.restaurant.ref.id)
+    if not await is_store_staff(user['id'], restaurant_id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]):
         return UnauthorizedError('User not authorized to update this menu item.')
     if item.name is not None:
         menu_item.name = item.name
@@ -167,12 +166,8 @@ async def delete_menu_item(item_id: str = Path(...), user = Depends(getCurrentUs
     if not menu_item:
         return NotFoundError('Menu item not found.')
 
-    user_id = PydanticObjectId(user['id'])
-    restaurant = await Restaurant.find_one(
-        Restaurant.id == PydanticObjectId(menu_item.restaurant.ref.id),
-        Restaurant.store_manager == DBRef('users', user_id)
-    )
-    if not restaurant:
+    restaurant_id = PydanticObjectId(menu_item.restaurant.ref.id)
+    if not await is_store_staff(user['id'], restaurant_id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]):
         return UnauthorizedError('User not authorized to delete this menu item.')
 
     await menu_item.delete()

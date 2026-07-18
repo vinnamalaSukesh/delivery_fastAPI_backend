@@ -15,6 +15,8 @@ from bson import DBRef
 from beanie import PydanticObjectId
 from pydantic import BaseModel, Field
 from ....common.models.store import LocationCoordinates
+from ....common.models.staff import StaffRoles, StoreType
+from ....services.staff import get_staff_store_ids
 router = APIRouter()
 
 class RestaurantProjection(BaseModel):
@@ -47,7 +49,8 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
         restaurants= await Restaurant.find_many(Restaurant.owner == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
 
     if role == Role.STORE_MANAGER:
-        restaurants= await Restaurant.find_many(Restaurant.store_manager == DBRef('users', PydanticObjectId(user['id']))).skip(filters.offset).limit(filters.limit).to_list()
+        restaurant_ids = await get_staff_store_ids(user['id'], Role.STORE_MANAGER, StoreType.RESTAURANT)
+        restaurants= await Restaurant.find_many(In(Restaurant.id, restaurant_ids)).skip(filters.offset).limit(filters.limit).to_list()
         
     elif role == Role.ADMIN:
         regions = await Region.find(In(Region.admins, [user['id']])).to_list()
@@ -132,6 +135,11 @@ async def get_restaurant(restaurant_id: str):
         return None
     
     bankDetails = await BankDetails.get(restaurant.bank_details.ref.id) if restaurant.bank_details else None
+    store_managers = await StaffRoles.find(
+        StaffRoles.store_id == restaurant.id,
+        StaffRoles.store_type == StoreType.RESTAURANT,
+        StaffRoles.role == Role.STORE_MANAGER,
+    ).to_list()
     return {
         'restaurant_id': str(restaurant.id),
         'store_code': restaurant.store_code,
@@ -150,7 +158,7 @@ async def get_restaurant(restaurant_id: str):
         'is_open': restaurant.is_open,
         'status': restaurant.status,
         'owner': str(restaurant.owner.ref.id),
-        'store_manager': str(restaurant.store_manager.ref.id) if restaurant.store_manager else None,
+        'store_managers': [str(s.user.ref.id) for s in store_managers],
 
         'name': restaurant.name,
         'description': restaurant.description,

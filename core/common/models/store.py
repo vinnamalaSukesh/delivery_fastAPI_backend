@@ -46,7 +46,6 @@ class Store(BaseModel):
     is_open: bool = False
     status: VerificationStatus
     owner: Link[User]
-    store_manager: Link[User]
     bank_details: Optional[Link[BankDetails]] = None
 
     rating: Optional[float] = 0.0

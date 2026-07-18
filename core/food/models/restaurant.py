@@ -61,9 +61,3 @@ class Restaurant(Document, Store):
             IndexModel([("owner", ASCENDING)])
         ]
 
-class StaffRoles(Document):
-    store: Link[Restaurant]
-    user: Link[User]
-    role: Role
-    class Settings:
-        name = "staff_roles"

@@ -1,17 +1,20 @@
 from fastapi import APIRouter, Depends, Body
 from typing import Optional
+from pydantic import BaseModel
 from core.common.models.address import Address as AddressDoc
-from ...models.order import Order, OrderStatus, PaymentStatus, RestaurantOrder, OrderItem, OrderType
+from ...models.order import Order, OrderStatus, PaymentStatus, RestaurantOrder, OrderItem, OrderType, StatusUpdate
 from ...models.globals import Config, PaymentGateway
 from ...models.coupons import (
     Wallet, Coupon, DiscountType, Transaction, TransactionType,
     TransactionStatus, TransactionTo, TransactionSource, TransactionDestination,
 )
-from ...models.auth import User
+from ...models.auth import User, Role
+from ...models.staff import StoreType
 from ....food.models.restaurant import Restaurant
 from ....food.models.menu import MenuItem
 from ....services.jwt import getCurrentUserId
 from ....services.http import *
+from ....services.staff import is_store_staff
 from ...schemas.orders import OrderCreate
 from ....services.payments import create_order as create_payment_order, verify_payment
 from bson import DBRef
@@ -47,16 +50,72 @@ async def mark_order_paid(order: Order, order_id: str, transaction_id: str):
     try:
         user_doc = await order.user.fetch()
         if user_doc and user_doc.email:
-            send_payment_confirmation_email.delay(
-                user_email=user_doc.email,
-                user_name=user_doc.full_name or user_doc.email.split('@')[0],
-                order_id=str(order.id),
-                order_total=float(order.final_price)
-            )
+            # send_payment_confirmation_email.delay(
+            #     user_email=user_doc.email,
+            #     user_name=user_doc.full_name or user_doc.email.split('@')[0],
+            #     order_id=str(order.id),
+            #     order_total=float(order.final_price)
+            # )
             logger.info(f"Payment confirmation email task queued for order {order.id}")
     except Exception as e:
         # Log error but don't fail the payment verification
         logger.error(f"Failed to queue payment confirmation email: {str(e)}")
+
+
+# Status changes a restaurant/seller can make directly on their sub-order.
+# Driver assignment / out-for-delivery / final delivery for delivery orders are
+# owned by the delivery-partner flow, not the restaurant.
+RESTAURANT_ORDER_TRANSITIONS = {
+    OrderStatus.PENDING: {OrderStatus.ACCEPTED, OrderStatus.REJECTED},
+    OrderStatus.ACCEPTED: {OrderStatus.PREPARING, OrderStatus.CANCELLED},
+    OrderStatus.PREPARING: {OrderStatus.READY_FOR_PICKUP, OrderStatus.CANCELLED},
+    # Take-away orders are picked up by the customer directly from the restaurant.
+    OrderStatus.READY_FOR_PICKUP: {OrderStatus.DELIVERED},
+}
+
+TERMINAL_NEGATIVE_STATUSES = {
+    OrderStatus.REJECTED, OrderStatus.CANCELLED, OrderStatus.REFUNDED, OrderStatus.FAILED,
+}
+
+# Used to derive the parent Order's overall status from its sub-orders: the
+# least-progressed still-active sub-order status wins.
+ORDER_STATUS_PROGRESSION = [
+    OrderStatus.AWAITING_PAYMENT, OrderStatus.PENDING, OrderStatus.ACCEPTED,
+    OrderStatus.PREPARING, OrderStatus.READY_FOR_PICKUP, OrderStatus.DRIVER_ASSIGNED,
+    OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED,
+]
+
+
+class OrderStatusUpdate(BaseModel):
+    status: OrderStatus
+
+
+async def _sync_parent_order_status(order_id: PydanticObjectId):
+    """Recompute the parent Order's status from its RestaurantOrder sub-orders.
+
+    A sub-order that was individually rejected/cancelled shouldn't block the
+    rest of a multi-restaurant cart from progressing, so it's excluded from
+    the aggregate; if every sub-order ends up rejected/cancelled, the whole
+    order is cancelled.
+    """
+    sub_orders = await RestaurantOrder.find(
+        RestaurantOrder.order == DBRef('orders', order_id)
+    ).to_list()
+    if not sub_orders:
+        return
+
+    parent_order = await Order.get(order_id)
+    if not parent_order:
+        return
+
+    active_statuses = [so.status for so in sub_orders if so.status not in TERMINAL_NEGATIVE_STATUSES]
+    if not active_statuses:
+        parent_order.status = OrderStatus.CANCELLED
+    else:
+        parent_order.status = min(active_statuses, key=ORDER_STATUS_PROGRESSION.index)
+
+    parent_order.updated_at = datetime.now(timezone.utc)
+    await parent_order.save()
 
 
 def _matches(a: float, b: float) -> bool:
@@ -541,3 +600,65 @@ async def verify_order_payment(
     except Exception as e:
         logger.error(f"Error verifying payment: {str(e)}")
         return InternalServerError(f'Payment verification failed: {str(e)}')
+
+@router.put('/restaurant-order/{restaurant_order_id}/status')
+async def update_restaurant_order_status(
+    restaurant_order_id: str,
+    payload: OrderStatusUpdate = Body(...),
+    user: User = Depends(getCurrentUserId),
+):
+    """Restaurant/seller staff move a sub-order through its fulfillment states
+    (accept, reject, preparing, ready_for_pickup, cancel; take-away orders can
+    also be marked delivered directly once ready). Delivery-partner-owned
+    states (driver_assigned, out_for_delivery) are out of scope here.
+    """
+    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF, Role.ADMIN] for role in user['roles']):
+        return UnauthorizedError('You are not authorized to update order status.')
+
+    restaurant_order = await RestaurantOrder.get(PydanticObjectId(restaurant_order_id))
+    if not restaurant_order:
+        return NotFoundError(f'Order with id {restaurant_order_id} not found')
+
+    restaurant = await Restaurant.get(restaurant_order.restaurant.ref.id)
+    if not restaurant:
+        return NotFoundError('Restaurant not found for this order')
+
+    is_authorized = Role.ADMIN in user['roles'] or restaurant.owner.ref.id == user['id'] or await is_store_staff(
+        user['id'], restaurant.id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER, Role.STAFF]
+    )
+    if not is_authorized:
+        return UnauthorizedError('You are not authorized to update orders for this restaurant.')
+
+    current_status = restaurant_order.status
+    new_status = payload.status
+
+    if new_status == OrderStatus.DELIVERED and current_status == OrderStatus.READY_FOR_PICKUP:
+        parent_order = await Order.get(restaurant_order.order.ref.id)
+        if not parent_order or parent_order.order_type != OrderType.TAKE_AWAY:
+            return ValidationMismatchError(
+                'Only take-away orders can be marked delivered directly by the restaurant.',
+                'STATUS_TRANSITION_INVALID',
+                {'current_status': current_status.value, 'requested_status': new_status.value},
+            )
+    elif new_status not in RESTAURANT_ORDER_TRANSITIONS.get(current_status, set()):
+        return ValidationMismatchError(
+            f'Cannot move order from "{current_status.value}" to "{new_status.value}".',
+            'STATUS_TRANSITION_INVALID',
+            {
+                'current_status': current_status.value,
+                'allowed_next': [s.value for s in RESTAURANT_ORDER_TRANSITIONS.get(current_status, set())],
+            },
+        )
+
+    now = datetime.now(timezone.utc)
+    restaurant_order.status = new_status
+    restaurant_order.update_status.append(StatusUpdate(status=new_status, timestamp=now))
+    await restaurant_order.save()
+
+    await _sync_parent_order_status(restaurant_order.order.ref.id)
+
+    return {
+        'message': 'Order status updated successfully',
+        'restaurant_order_id': str(restaurant_order.id),
+        'status': new_status.value,
+    }

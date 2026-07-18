@@ -9,3 +9,6 @@ class TableReservationSchema(BaseModel):
     special_requests: Optional[str] = None
     booking_charges: float = 0.0
     transaction_id: Optional[str] = None
+
+class TableReservationStatusUpdate(BaseModel):
+    status: OrderStatus

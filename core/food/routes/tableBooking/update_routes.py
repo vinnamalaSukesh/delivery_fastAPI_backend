@@ -1,11 +1,21 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Body
 from ....common.models.order import TableReservation, OrderStatus
+from ....common.models.auth import Role
+from ....common.models.staff import StoreType
+from ...models.restaurant import Restaurant
 from ....services.jwt import getCurrentUserId
+from ....services.staff import is_store_staff
 from ....services.http import *
 from bson import DBRef
 from beanie import PydanticObjectId
-from ...schemas.tableBooking import TableReservationSchema
+from ...schemas.tableBooking import TableReservationSchema, TableReservationStatusUpdate
 router = APIRouter(prefix="/table-booking", tags=["table-booking"])
+
+# Status changes a restaurant can make on a reservation directly.
+TABLE_RESERVATION_TRANSITIONS = {
+    OrderStatus.PENDING: {OrderStatus.ACCEPTED, OrderStatus.REJECTED},
+    OrderStatus.ACCEPTED: {OrderStatus.CANCELLED},
+}
 
 @router.post('/create')
 async def create_table_reservation(reservation: TableReservationSchema, user: str = Depends(getCurrentUserId)):
@@ -26,14 +36,40 @@ async def create_table_reservation(reservation: TableReservationSchema, user: st
     return {'success': True, 'message': 'Table reservation created successfully', 'data': reservation}
 
 @router.put('/{order_id}/update-status')
-async def update_table_reservation_status(order_id: str, status: OrderStatus, user: str = Depends(getCurrentUserId)):
-    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
+async def update_table_reservation_status(
+    order_id: str,
+    payload: TableReservationStatusUpdate = Body(...),
+    user: str = Depends(getCurrentUserId),
+):
+    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF, Role.ADMIN] for role in user['roles']):
         return UnauthorizedError('Unauthorized access')
-    
+
     reservation = await TableReservation.get(PydanticObjectId(order_id))
     if not reservation:
         return NotFoundError('Table reservation not found')
-    
-    reservation.status = status
+
+    restaurant = await Restaurant.get(reservation.restaurant.ref.id)
+    if not restaurant:
+        return NotFoundError('Restaurant not found for this reservation')
+
+    is_authorized = Role.ADMIN in user['roles'] or restaurant.owner.ref.id == user['id'] or await is_store_staff(
+        user['id'], restaurant.id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER, Role.STAFF]
+    )
+    if not is_authorized:
+        return UnauthorizedError('You are not authorized to update reservations for this restaurant.')
+
+    current_status = reservation.status
+    new_status = payload.status
+    if new_status not in TABLE_RESERVATION_TRANSITIONS.get(current_status, set()):
+        return ValidationMismatchError(
+            f'Cannot move reservation from "{current_status.value}" to "{new_status.value}".',
+            'STATUS_TRANSITION_INVALID',
+            {
+                'current_status': current_status.value,
+                'allowed_next': [s.value for s in TABLE_RESERVATION_TRANSITIONS.get(current_status, set())],
+            },
+        )
+
+    reservation.status = new_status
     await reservation.save()
     return {'success': True, 'message': 'Table reservation status updated successfully', 'data': reservation}

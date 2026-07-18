@@ -51,7 +51,7 @@ async def get_restaurant_orders(
     orders = await RestaurantOrder.find(
         RestaurantOrder.restaurant == DBRef('restaurants', PydanticObjectId(restaurant_id)),
         # RestaurantOrder.created_at >= today_start,
-        RestaurantOrder.status.in_(query_status)
+        In(RestaurantOrder.status, query_status)
     ).to_list()
     table_reservations = await TableReservation.find(TableReservation.restaurant == DBRef('restaurants', PydanticObjectId(restaurant_id))).to_list()
     return { "orders": orders, "reservations": table_reservations }

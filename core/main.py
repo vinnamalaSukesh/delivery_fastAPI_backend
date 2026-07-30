@@ -21,6 +21,7 @@ from .services.redis_service import get_redis_service
 from .services.celery_service import get_celery_service
 from .services.celery_worker import celery_app
 from .services.vector_db_service import get_vector_db_service
+from .services.llm_service import get_llm_service
 
 # BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # key_path = os.path.join(BASE_DIR, "firebase_key.json")
@@ -62,12 +63,17 @@ async def lifespan(app: FastAPI):
     location = "external cloud" if config.vector_db_location == ServerLocation.EXTERNAL else "Docker/env"
     print(f"✅ Vector DB initialized via {location} ({vector_db_service.get_url()})")
 
+    # 6. Initialise the LLM client (Gemini primary, Groq fallback) used for every agentic operation
+    app.state.llm = get_llm_service()
+    print("✅ LLM (Gemini primary, Groq fallback) client initialized")
+
     await seed_super_admin()
     try:
         yield
     finally:
         await app.state.redis.close()
         await app.state.vector_db.close()
+        await app.state.llm.close()
         await app.state.http_client.aclose()
         print("Application shutdown: Redis and HTTP client closed.")
 

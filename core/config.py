@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     vector_db_api_key: str = ""
     vector_db_https: bool = False
 
+    groq_api_key: str
+    gemini_api_key: str
+
     # File Storage Configuration (S3-compatible: MinIO, AWS S3, GCP, Azure, DO Spaces, Cloudflare R2, etc.)
     storage_provider: str = "minio"  # Options: "minio", "s3", "gcp", "azure", "digitalocean", "cloudflare"
     storage_endpoint: str = "minio:9000"  # For Docker MinIO. AWS S3: "s3.amazonaws.com", DO: "nyc3.digitaloceanspaces.com"

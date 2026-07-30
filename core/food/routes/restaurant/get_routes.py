@@ -17,7 +17,6 @@ from pydantic import BaseModel, Field
 from ....common.models.store import LocationCoordinates
 from ....common.models.staff import StaffRoles, StoreType
 from ....services.staff import get_staff_store_ids
-from ....agent.create_embeddings import create_restaurant_embeddings
 router = APIRouter()
 
 class RestaurantProjection(BaseModel):
@@ -264,10 +263,3 @@ async def search_restaurants(query: str, filters: SearchFilters = Body(...)):
                 'reviews_count': item.reviews_count
             })    
     return data
-
-@router.get('/create-embeddings')
-async def create_restaurant_embeddings_api():
-    print('---------------------------------------Creating restaurant embeddings--------------------------')
-    await create_restaurant_embeddings()
-    print('---------------------------------------Completed restaurant embeddings-------------------------')
-    return

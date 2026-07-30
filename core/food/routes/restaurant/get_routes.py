@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from ....common.models.store import LocationCoordinates
 from ....common.models.staff import StaffRoles, StoreType
 from ....services.staff import get_staff_store_ids
+from ....agent.create_embeddings import create_restaurant_embeddings
 router = APIRouter()
 
 class RestaurantProjection(BaseModel):
@@ -90,17 +91,21 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
         if filters.is_open:
             search_criteria.append(Restaurant.is_open == filters.is_open)
         if filters.latitude is not None and filters.longitude is not None:
-            search_criteria.append({
-                "location_coordinates": {
-                    "$near": {
-                        "$geometry": {
-                            "type": "Point",
-                            "coordinates": [filters.longitude, filters.latitude]
-                        },
-                        "$maxDistance": 50000
-                    }
-                }
-            })
+            # MongoDB $near: returns restaurants within maxDistance (meters) of the
+            # user's coordinates, sorted nearest-first. GeoJSON coordinates are
+            # [longitude, latitude] order (not lat/lng). 50000 = 50km search radius.
+            # search_criteria.append({
+            #     "location_coordinates": {
+            #         "$near": {
+            #             "$geometry": {
+            #                 "type": "Point",
+            #                 "coordinates": [filters.longitude, filters.latitude]
+            #             },
+            #             "$maxDistance": 5000
+            #         }
+            #     }
+            # })
+            pass
         restaurants = await Restaurant.find_many(*search_criteria).skip(filters.offset).limit(filters.limit).to_list()
 
     data = []
@@ -260,3 +265,9 @@ async def search_restaurants(query: str, filters: SearchFilters = Body(...)):
             })    
     return data
 
+@router.get('/create-embeddings')
+async def create_restaurant_embeddings_api():
+    print('---------------------------------------Creating restaurant embeddings--------------------------')
+    await create_restaurant_embeddings()
+    print('---------------------------------------Completed restaurant embeddings-------------------------')
+    return

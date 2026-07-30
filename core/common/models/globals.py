@@ -69,6 +69,10 @@ class Config(Document):
     celery_location: ServerLocation = ServerLocation.DOCKER
     celery_broker_url: Optional[str] = None  # Full broker URL for external (e.g. rediss://:pass@host:6380/0)
 
+    vector_db_location: ServerLocation = ServerLocation.DOCKER
+    vector_db_url: Optional[str] = None  # Full cluster URL for external/cloud (e.g. https://xyz.cloud.qdrant.io)
+    vector_db_api_key: Optional[str] = None  # API key for external/cloud Qdrant
+
     file_storage_location: ServerLocation = ServerLocation.DOCKER    
     file_storage_cloud_provider: Optional[CloudProvider] = None  # Which cloud provider to use
     

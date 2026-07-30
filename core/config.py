@@ -40,7 +40,14 @@ class Settings(BaseSettings):
     # Celery Configuration
     celery_broker_url: str = ""  # If empty, will build from redis_* settings
     celery_result_backend: str = ""  # If empty, will build from redis_* settings
-    
+
+    # Vector DB Configuration (Qdrant, defaults for Docker, can be overridden)
+    vector_db_host: str = "qdrant"  # "qdrant" for Docker, "localhost" for local dev
+    vector_db_port: int = 6333
+    vector_db_grpc_port: int = 6334
+    vector_db_api_key: str = ""
+    vector_db_https: bool = False
+
     # File Storage Configuration (S3-compatible: MinIO, AWS S3, GCP, Azure, DO Spaces, Cloudflare R2, etc.)
     storage_provider: str = "minio"  # Options: "minio", "s3", "gcp", "azure", "digitalocean", "cloudflare"
     storage_endpoint: str = "minio:9000"  # For Docker MinIO. AWS S3: "s3.amazonaws.com", DO: "nyc3.digitaloceanspaces.com"

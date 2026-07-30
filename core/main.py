@@ -20,6 +20,7 @@ from .common.models.globals import Config, ServerLocation
 from .services.redis_service import get_redis_service
 from .services.celery_service import get_celery_service
 from .services.celery_worker import celery_app
+from .services.vector_db_service import get_vector_db_service
 
 # BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # key_path = os.path.join(BASE_DIR, "firebase_key.json")
@@ -55,11 +56,18 @@ async def lifespan(app: FastAPI):
     location = "external cloud" if config.celery_location == ServerLocation.EXTERNAL else "Docker/env"
     print(f"✅ Celery broker configured via {location}")
 
+    # 5. Initialize the vector DB (Qdrant) via the dynamic service (Docker or external cloud)
+    vector_db_service = get_vector_db_service(config)
+    app.state.vector_db = vector_db_service.create_client()
+    location = "external cloud" if config.vector_db_location == ServerLocation.EXTERNAL else "Docker/env"
+    print(f"✅ Vector DB initialized via {location} ({vector_db_service.get_url()})")
+
     await seed_super_admin()
     try:
         yield
     finally:
         await app.state.redis.close()
+        await app.state.vector_db.close()
         await app.state.http_client.aclose()
         print("Application shutdown: Redis and HTTP client closed.")
 

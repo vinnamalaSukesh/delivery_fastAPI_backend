@@ -3,22 +3,8 @@ from ...models.auth import User, Region
 from beanie.operators import In
 from bson import DBRef
 from beanie import PydanticObjectId
-from ....agent.services.create_embeddings import clear_vector_db, create_restaurant_embeddings, create_menu_item_embeddings
 
 router = APIRouter()
-
-@router.get('/create-embeddings')
-async def create_embeddings_api():
-    print('---------------------------------------Creating embeddings--------------------------')
-    await create_restaurant_embeddings()
-    await create_menu_item_embeddings()
-    print('---------------------------------------Completed embeddings-------------------------')
-    return {"message": "Embeddings created successfully"}
-
-@router.get('/delete-embeddings')
-async def delete_embeddings_api():
-    await clear_vector_db()
-    return {"message": "Embeddings deleted successfully"}
 @router.get('/admins')
 async def get_admins():
     admins = await User.find_many(In(User.roles, ['admin'])).to_list()

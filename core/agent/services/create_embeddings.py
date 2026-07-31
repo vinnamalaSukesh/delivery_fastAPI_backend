@@ -5,14 +5,12 @@ from ...food.models.restaurant import Restaurant
 from ...food.models.menu import MenuItem
 from ...common.models.globals import Config
 from ...services.vector_db_service import get_vector_db_service
-from fastembed import TextEmbedding
+from .embedding_model import EMBEDDING_MODEL_NAME, EMBEDDING_DIM, get_embedding_model
 
-EMBEDDING_MODEL_NAME = "BAAI/bge-small-en-v1.5"  # 384-dim, local ONNX, no API key
-EMBEDDING_DIM = 384
 RESTAURANT_COLLECTION = "restaurants"
 MENU_ITEM_COLLECTION = "menu_items"
 
-_embedding_model = TextEmbedding(model_name=EMBEDDING_MODEL_NAME)
+_embedding_model = get_embedding_model()
 
 class RestaurantEmbeddings(BaseModel):
     name: str
@@ -133,6 +131,9 @@ async def create_menu_item_embeddings() -> None:
                 "has_any_variant_in_stock": item.has_any_variant_in_stock,
                 "rating": item.rating,
                 "review_count": item.review_count,
+                "is_veg": item.is_veg,
+                "is_contains_egg": item.is_contains_egg,
+                "spice_level": item.spice_level.value,
             },
         )
         for item, vector in zip(menu_items, vectors)

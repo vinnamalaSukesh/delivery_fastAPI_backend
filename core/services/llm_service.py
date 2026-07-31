@@ -36,6 +36,11 @@ class LLMService:
             logger.warning("Gemini request failed, falling back to Groq", exc_info=True)
             return await self._fallback.chat.completions.create(model=fallback_model, **kwargs)
 
+    async def groq_chat_completion(self, *, model: str, **kwargs) -> ChatCompletion:
+        """Calls Groq directly, skipping the Gemini primary — use for models (e.g. vision)
+        that Gemini's endpoint doesn't serve, so callers don't pay a guaranteed-failed round trip."""
+        return await self._fallback.chat.completions.create(model=model, **kwargs)
+
     async def close(self):
         await self._primary.close()
         await self._fallback.close()

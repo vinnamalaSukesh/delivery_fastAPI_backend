@@ -5,8 +5,11 @@ from langchain_core.messages import BaseMessage
 class ChatRequest(BaseModel):
     prompt: str
     image: Optional[str] = None  # Base64 string or image URL
+    language: str = None
+    lat: Optional[float] = None
+    long: Optional[float] = None
     thread_id: Optional[str] = Field(
-        default="default_session", 
+        default="default_session",
         description="Session identifier for state persistence"
     )
 

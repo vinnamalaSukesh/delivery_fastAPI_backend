@@ -21,9 +21,7 @@ from .services.redis_service import get_redis_service
 from .services.celery_service import get_celery_service
 from .services.celery_worker import celery_app
 from .services.vector_db_service import get_vector_db_service
-from .services.llm_service import get_llm_service, DEFAULT_GROQ_MODEL, GROQ_BASE_URL
-from .agent.services.embedding_model import get_embedding_model
-from langchain_openai import ChatOpenAI
+from .services.llm_service import get_llm_service
 
 # BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # key_path = os.path.join(BASE_DIR, "firebase_key.json")
@@ -68,18 +66,6 @@ async def lifespan(app: FastAPI):
     # 6. Initialise the LLM client (Gemini primary, Groq fallback) used for every agentic operation
     app.state.llm = get_llm_service()
     print("✅ LLM (Gemini primary, Groq fallback) client initialized")
-
-    # 7. Initialise the LangChain chat model (Groq) used by every LangGraph agent
-    app.state.chat_model = ChatOpenAI(
-        model=DEFAULT_GROQ_MODEL,
-        api_key=settings.groq_api_key,
-        base_url=GROQ_BASE_URL,
-    )
-    print("✅ LangChain chat model (Groq) initialized")
-
-    # 8. Load the query-time embedding model used for menu-item semantic search
-    app.state.embedding_model = get_embedding_model()
-    print("✅ Query-time embedding model (bge-small-en-v1.5) loaded")
 
     await seed_super_admin()
     try:

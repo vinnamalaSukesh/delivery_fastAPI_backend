@@ -4,14 +4,8 @@ from beanie.operators import In
 from bson import DBRef
 from beanie import PydanticObjectId
 from ....agent.services.create_embeddings import clear_vector_db, create_restaurant_embeddings, create_menu_item_embeddings
-from ....agent.services.seed_mock_data import seed_mock_delivery_data
 
 router = APIRouter()
-
-@router.get('/seed-mock-data')
-async def seed_mock_data_api():
-    result = await seed_mock_delivery_data()
-    return {"message": "Mock delivery data seeded successfully", **result}
 
 @router.get('/create-embeddings')
 async def create_embeddings_api():

@@ -10,7 +10,6 @@ from bson import DBRef
 from pydantic import BaseModel, Field
 from ....common.models.staff import StoreType
 from ....services.staff import get_staff_store_ids
-from ....agent.create_embeddings import create_menu_item_embeddings
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 class GlobalMenuNameFilter(BaseModel):
@@ -166,10 +165,3 @@ async def get_global_menu_item(item_id: str, user = Depends(getCurrentUserId)):
     if not menu_item:
         return NotFoundError('Global menu item not found.')
     return menu_item
-
-@router.get('/create-menu-item-embeddings')
-async def create_menu_item_embeddings_api():
-    print('---------------------------------------Creating menu item embeddings--------------------------')
-    await create_menu_item_embeddings()
-    print('---------------------------------------Completed menu item embeddings-------------------------')
-    return

@@ -19,7 +19,7 @@ logger = getLogger(__name__)
 
 client = None
 MODELS = [User, Config, Region, BankDetails, Address,
-         Restaurant, StaffRoles,
+         Restaurant, StaffRoles, DeliveryPartner,
          GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
          Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review, ItemRating,
          Coupon, GiftCard, Transaction, Wallet

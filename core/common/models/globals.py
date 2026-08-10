@@ -19,6 +19,12 @@ class CloudProvider(str, Enum):
     CLOUDFLARE_R2 = "cloudflare_r2"
     DIGITAL_OCEAN = "digital_ocean"
     CLOUDINARY = "cloudinary"
+
+class LLMProvider(str, Enum):
+    GROQ = "groq"
+    OPENROUTER = "openrouter"
+    GEMINI = "gemini"
+    OPENAI = "openai"
 class Config(Document):
     id: str = Field(default="global_config", alias="_id")
     app_name: str = "Sattvic foods"
@@ -69,7 +75,17 @@ class Config(Document):
     celery_location: ServerLocation = ServerLocation.DOCKER
     celery_broker_url: Optional[str] = None  # Full broker URL for external (e.g. rediss://:pass@host:6380/0)
 
-    file_storage_location: ServerLocation = ServerLocation.DOCKER    
+    # LLM Configuration - DOCKER uses a local self-hosted OpenAI-compatible endpoint (e.g. Ollama),
+    # no API key needed. EXTERNAL uses a hosted provider - set llm_provider + llm_api_key below,
+    # so the key can be rotated from the admin panel without touching code or .env.
+    llm_location: ServerLocation = ServerLocation.DOCKER
+    llm_provider: Optional[LLMProvider] = None  # which hosted provider, only used when llm_location is EXTERNAL
+    llm_api_key: Optional[str] = None  # provider API key, only used when llm_location is EXTERNAL
+    llm_base_url: Optional[str] = None  # override the provider's default base URL if needed
+    llm_text_model: str = "qwen2.5:7b-instruct"
+    llm_image_model: str = "qwen2.5vl:7b"
+
+    file_storage_location: ServerLocation = ServerLocation.DOCKER
     file_storage_cloud_provider: Optional[CloudProvider] = None  # Which cloud provider to use
     
     # AWS S3 / S3-Compatible (Cloudflare R2, DigitalOcean Spaces, MinIO)

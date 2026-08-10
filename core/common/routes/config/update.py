@@ -54,6 +54,14 @@ async def update_config(updated_config: Config, user=Depends(getCurrentUserId)):
     config.celery_location = updated_config.celery_location
     config.celery_broker_url = updated_config.celery_broker_url
 
+    # LLM
+    config.llm_location = updated_config.llm_location
+    config.llm_provider = updated_config.llm_provider
+    config.llm_api_key = updated_config.llm_api_key
+    config.llm_base_url = updated_config.llm_base_url
+    config.llm_text_model = updated_config.llm_text_model
+    config.llm_image_model = updated_config.llm_image_model
+
     # File storage
     config.file_storage_location = updated_config.file_storage_location
     config.file_storage_cloud_provider = updated_config.file_storage_cloud_provider

@@ -3,11 +3,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .database import init_db
+from .services.vectorDB import init_vector_db
 from .router import router
 import httpx
 from contextlib import asynccontextmanager
 from .services.seeders import seed_super_admin
 from .services.celery_worker import send_welcome_email_task
+from langchain_community.embeddings import FastEmbedEmbeddings
 
 # import firebase_admin
 # from firebase_admin import credentials, db, initialize_app
@@ -19,6 +21,7 @@ from typing import Optional
 from .common.models.globals import Config, ServerLocation
 from .services.redis_service import get_redis_service
 from .services.celery_service import get_celery_service
+from .services.llm_service import get_llm_service
 from .services.celery_worker import celery_app
 
 # BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -40,6 +43,10 @@ async def lifespan(app: FastAPI):
     # 1. Initialize DB FIRST so we can query the Config model
     await init_db()
 
+    # 1b. Initialize Qdrant vector DB
+    await init_vector_db()
+    print("✅ Qdrant vector DB initialized")
+
     # 2. Fetch the latest configuration from the database dynamically
     config = await Config.get_instance()
 
@@ -54,6 +61,18 @@ async def lifespan(app: FastAPI):
     celery_service.apply_to_app(celery_app)
     location = "external cloud" if config.celery_location == ServerLocation.EXTERNAL else "Docker/env"
     print(f"✅ Celery broker configured via {location}")
+
+    # 5. Initialize LLM/vision models via the dynamic service (Docker/local or hosted provider)
+    llm_service = get_llm_service(config)
+    app.state.text_model = llm_service.create_text_model()
+    app.state.image_model = llm_service.create_image_model()
+    location = f"external ({config.llm_provider.value})" if config.llm_location == ServerLocation.EXTERNAL else "Docker/local"
+    print(f"✅ LLM models initialized via {location}")
+
+    # 6. Embeddings service (for vector search) - runs locally via FastEmbed, no API key required
+    app.state.img_embeddings_model = FastEmbedEmbeddings()
+    app.state.text_embeddings_model = FastEmbedEmbeddings()
+    print("✅ Embeddings models initialized")
 
     await seed_super_admin()
     try:

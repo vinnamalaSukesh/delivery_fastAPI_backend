@@ -97,7 +97,7 @@ async def get_restaurants( role: str= '', filters: Optional[Filters] = Body(...)
                             "type": "Point",
                             "coordinates": [filters.longitude, filters.latitude]
                         },
-                        "$maxDistance": 50000
+                        "$maxDistance": 5000
                     }
                 }
             })

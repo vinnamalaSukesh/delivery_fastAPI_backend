@@ -8,7 +8,7 @@ import asyncio
 from typing import AsyncGenerator, Generator
 from httpx import AsyncClient, ASGITransport
 from beanie import init_beanie
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 import sys
@@ -45,21 +45,21 @@ async def test_db():
     # Use a separate test database
     test_db_name = f"{settings.database_name}_test"
     
-    client = AsyncIOMotorClient(settings.database_url)
-    
+    client = AsyncMongoClient(settings.database_url)
+
     # Initialize Beanie with test database
     await init_beanie(
         database=client[test_db_name],
         document_models=MODELS
     )
-    
+
     yield client[test_db_name]
-    
+
     # Cleanup: Drop all collections after each test
     for collection_name in await client[test_db_name].list_collection_names():
         await client[test_db_name][collection_name].drop()
-    
-    client.close()
+
+    await client.close()
 
 
 # ==================== HTTP CLIENT FIXTURES ====================

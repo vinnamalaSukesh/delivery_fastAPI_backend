@@ -1,5 +1,5 @@
 from beanie import init_beanie
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 from .config import settings
 from .common.models.auth import *
 from .common.models.globals import *
@@ -27,7 +27,7 @@ MODELS = [User, Config, Region, BankDetails, Address,
 
 async def init_db():
     try:
-        client = AsyncIOMotorClient(
+        client = AsyncMongoClient(
             settings.database_url,
             serverSelectionTimeoutMS=30000,  # Increased to 30s to allow cluster to wake up
             connectTimeoutMS=20000,  # Increased connection timeout
@@ -58,7 +58,7 @@ async def init_db():
 def get_client():
     global client
     if client is None:
-        client = AsyncIOMotorClient(settings.database_url)
+        client = AsyncMongoClient(settings.database_url)
     return client
 
 def get_db():

@@ -36,7 +36,21 @@ class Settings(BaseSettings):
     redis_password: str = ""
     redis_username: str = ""
     redis_ssl: bool = False
-    
+
+    groq_api_key: str = ""
+    openrouter_api_key: str = ""
+
+    # Web app base URL, used to build restaurant/menu-item detail-page links in chat responses
+    web_app_base_url: str = "http://localhost:3000"
+
+    # Vector DB Configuration (Qdrant)
+    vector_db_host: str = "localhost"
+    vector_db_port: int = 6333
+    vector_db_grpc_port: int = 6334
+    vector_db_api_key: str = ""
+    vector_db_https: bool = False
+    vector_db_prefer_grpc: bool = False
+
     # Celery Configuration
     celery_broker_url: str = ""  # If empty, will build from redis_* settings
     celery_result_backend: str = ""  # If empty, will build from redis_* settings

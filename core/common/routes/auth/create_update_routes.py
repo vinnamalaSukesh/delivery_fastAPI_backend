@@ -16,6 +16,7 @@ from ....food.models.restaurant import Restaurant
 from ....common.models.staff import StaffRoles, StoreType
 from ....services.staff import is_store_staff
 from ....services.celery_worker import send_gmail_task
+from ....services.auth_dependencies import require_role
 router = APIRouter()
 
 twilio_client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
@@ -119,10 +120,11 @@ async def verify_otp_and_login(payload: OTPVerify, request: Request):
         "refresh_token": refresh_token,
     }
 @router.post('/{restaurant_id}/add-staff')
-async def add_staff(restaurant_id: str, payload: AddStaffPayload = Body(...), user = Depends(getCurrentUserId)):
-    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF] for role in user['roles']):
-        raise UnauthorizedError('You are not authorized to add staff members.')
-
+async def add_staff(
+    restaurant_id: str,
+    payload: AddStaffPayload = Body(...),
+    user = Depends(require_role(Role.SELLER, Role.STORE_MANAGER, message="You are not authorized to add staff members.")),
+):
     restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
     if not restaurant:
         raise NotFoundError('Restaurant not found.')
@@ -173,10 +175,11 @@ async def add_staff(restaurant_id: str, payload: AddStaffPayload = Body(...), us
 class RemoveStaffPayload(BaseModel):
     phone: str
 @router.post('/{restaurant_id}/remove-staff')
-async def remove_staff(restaurant_id: str, payload: RemoveStaffPayload = Body(...), user = Depends(getCurrentUserId)):
-    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF] for role in user['roles']):
-        raise UnauthorizedError('You are not authorized to remove staff members.')
-    
+async def remove_staff(
+    restaurant_id: str,
+    payload: RemoveStaffPayload = Body(...),
+    user = Depends(require_role(Role.SELLER, Role.STORE_MANAGER, message="You are not authorized to remove staff members.")),
+):
     restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
     if not restaurant:
         raise NotFoundError('Restaurant not found.')

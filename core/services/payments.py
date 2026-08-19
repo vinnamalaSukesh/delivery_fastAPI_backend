@@ -25,19 +25,31 @@ async def create_order(amount: int, currency: str, receipt: str):
         if not global_config.stripe_key_secret:
             raise ValueError("Stripe secret key is not configured.")
         try:
-            # Stripe uses PaymentIntents. The amount is in the smallest currency unit (e.g., paise for INR).
-            payment_intent = stripe.PaymentIntent.create(
-                amount=amount * 100,  # Amount in paise
-                currency=currency.lower(),
+            # Hosted Checkout Session - the amount is in the smallest currency unit (e.g., paise for INR).
+            # metadata is set both on the session (for the session-retrieval check in verify_payment)
+            # and on payment_intent_data (so the underlying PaymentIntent still carries `receipt`,
+            # which the existing payment_intent.succeeded webhook depends on).
+            session = stripe.checkout.Session.create(
+                mode='payment',
+                line_items=[{
+                    'price_data': {
+                        'currency': currency.lower(),
+                        'product_data': {'name': 'Order Payment'},
+                        'unit_amount': amount * 100,
+                    },
+                    'quantity': 1,
+                }],
+                success_url=f"{settings.web_app_base_url}/food/checkout/stripe-return?status=success&order_id={receipt}&session_id={{CHECKOUT_SESSION_ID}}",
+                cancel_url=f"{settings.web_app_base_url}/food/checkout/stripe-return?status=cancel&order_id={receipt}",
                 metadata={'receipt': receipt},
+                payment_intent_data={'metadata': {'receipt': receipt}},
                 api_key=global_config.stripe_key_secret
             )
-            # Return a dictionary that is compatible with your frontend needs
             return {
-                'id': payment_intent.id,
-                'client_secret': payment_intent.client_secret,
-                'amount': payment_intent.amount,
-                'currency': payment_intent.currency
+                'id': session.id,
+                'url': session.url,
+                'amount': amount * 100,
+                'currency': currency.lower()
             }
         except Exception as e:
             raise e
@@ -107,11 +119,12 @@ async def verify_payment(payment_id: str, order_id: str, signature: str):
         if not global_config.stripe_key_secret:
             raise ValueError("Stripe secret key is not configured.")
         try:
-            payment_intent = stripe.PaymentIntent.retrieve(
+            # `payment_id` is the Checkout Session id here.
+            session = stripe.checkout.Session.retrieve(
                 payment_id,
                 api_key=global_config.stripe_key_secret
             )
-            return payment_intent.status == 'succeeded'
+            return session.payment_status == 'paid'
         except stripe.error.StripeError as e:
             logger.error(f"Stripe API error during payment verification for {payment_id}: {e}")
             return False

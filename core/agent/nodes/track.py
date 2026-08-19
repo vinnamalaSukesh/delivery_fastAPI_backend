@@ -23,6 +23,17 @@ TERMINAL_STATUSES = {
 }
 RECENT_ORDERS_LIMIT = 5
 NO_USER_MESSAGE = "Please log in to track your orders."
+TOOL_ERROR_MESSAGE = "Sorry, I couldn't look up your order just now. Could you try asking again?"
+
+
+def _handle_track_order_error(e: Exception) -> str:
+    """track_order's own body never runs for this - ToolNode raises this before the
+    function is entered (typically a tool-call-args validation failure from the LLM).
+    Log the real exception server-side since nothing inside track_order gets a chance
+    to, and return a safe generic message instead of ToolNode's default dump of raw
+    kwargs/validation errors, which would otherwise be relayed to the user verbatim."""
+    print(f"[tools:track_order] tool invocation failed: {e}", flush=True)
+    return TOOL_ERROR_MESSAGE
 
 
 async def _delivery_partner_summary(delivery_partner) -> dict | None:
@@ -104,20 +115,25 @@ async def track_order(
             # so "where's my order" still gets an answer instead of a dead end.
             order = recent_orders[0]
 
-    sub_orders = await RestaurantOrder.find(
-        RestaurantOrder.order == DBRef("orders", PydanticObjectId(order.id)),
-    ).to_list()
-    print(f"[track_order] order={order.id} has {len(sub_orders)} restaurant sub-order(s)", flush=True)
-    if not sub_orders:
-        return f"Order {order.id} doesn't have any restaurant details yet."
-    # fetch_links=True on the find() itself silently drops every row here - combining a
-    # filter on a Link field (RestaurantOrder.order) with fetch_links's $lookup-based
-    # aggregation pipeline returns zero matches in this beanie version. Fetch links
-    # per-document afterward instead.
-    for sub in sub_orders:
-        await sub.fetch_all_links()
+    try:
+        sub_orders = await RestaurantOrder.find(
+            RestaurantOrder.order == DBRef("orders", PydanticObjectId(order.id)),
+        ).to_list()
+        print(f"[track_order] order={order.id} has {len(sub_orders)} restaurant sub-order(s)", flush=True)
+        if not sub_orders:
+            return f"Order {order.id} doesn't have any restaurant details yet."
+        # fetch_links=True on the find() itself silently drops every row here - combining a
+        # filter on a Link field (RestaurantOrder.order) with fetch_links's $lookup-based
+        # aggregation pipeline returns zero matches in this beanie version. Fetch links
+        # per-document afterward instead.
+        for sub in sub_orders:
+            await sub.fetch_all_links()
 
-    cards = [await _build_order_card(order, sub) for sub in sub_orders]
+        cards = [await _build_order_card(order, sub) for sub in sub_orders]
+    except Exception as e:
+        print(f"[track_order] failed building order card for order={order.id}: {e}", flush=True)
+        return f"Order {order.id} was found, but something went wrong while loading its details. Please try again shortly."
+
     return Command(update={
         "results": cards,
         "messages": [ToolMessage(content=str(cards), name="track_order", tool_call_id=tool_call_id)],
@@ -193,32 +209,39 @@ async def orders_status(state: ChatState):
     return {"messages": [response or AIMessage(content="")]}
 
 
+CARD_CONTENT_PREFIX = "[{'type': 'order'"
+
+
 def route_after_tools(state: ChatState) -> str:
-    """The not-logged-in message is a fixed string, not something that needs an LLM to
-    phrase - skip orders_status's finalization pass entirely, same as find.py's
-    LOCATION_REQUIRED_MESSAGE short-circuit."""
+    """Every non-card return from track_order (not logged in, no orders, multiple
+    orders, not found, load error) is already the exact user-facing text - relay it
+    verbatim instead of routing back through orders_status. Weaker/local models tend to
+    mangle a "just repeat this" finalize turn into vague filler (e.g. dropping the
+    multi-order disambiguation list entirely), so only the actual order-card result
+    needs an LLM-authored sentence."""
     last = state["messages"][-1]
-    if isinstance(last, ToolMessage) and last.content == NO_USER_MESSAGE:
-        print("[route_after_tools] NO_USER_MESSAGE detected - routing to auth_required", flush=True)
-        return "auth_required"
+    if isinstance(last, ToolMessage) and not last.content.startswith(CARD_CONTENT_PREFIX):
+        print("[route_after_tools] plain tool message - relaying verbatim", flush=True)
+        return "relay"
     print("[route_after_tools] routing back to orders_status", flush=True)
     return "orders_status"
 
 
-async def finalize_auth_required(state: ChatState):
-    print("[finalize_auth_required] emitting fixed not-logged-in message", flush=True)
-    return {"messages": [AIMessage(content=NO_USER_MESSAGE)]}
+async def finalize_relay(state: ChatState):
+    last = state["messages"][-1]
+    print("[finalize_relay] emitting tool message verbatim", flush=True)
+    return {"messages": [AIMessage(content=last.content)]}
 
 
 track_graph = StateGraph(ChatState)
 
 track_graph.add_node("orders_status", orders_status)
-track_graph.add_node("tools", ToolNode([track_order]))
-track_graph.add_node("auth_required", finalize_auth_required)
+track_graph.add_node("tools", ToolNode([track_order], handle_tool_errors=_handle_track_order_error))
+track_graph.add_node("relay", finalize_relay)
 
 track_graph.add_edge(START, "orders_status")
 track_graph.add_conditional_edges("orders_status", tools_condition)
-track_graph.add_conditional_edges("tools", route_after_tools, {"orders_status": "orders_status", "auth_required": "auth_required"})
-track_graph.add_edge("auth_required", END)
+track_graph.add_conditional_edges("tools", route_after_tools, {"orders_status": "orders_status", "relay": "relay"})
+track_graph.add_edge("relay", END)
 
 track_sub_graph = track_graph.compile()

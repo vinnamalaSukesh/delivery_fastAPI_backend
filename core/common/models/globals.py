@@ -42,8 +42,10 @@ class Config(Document):
     razorpay_webhook_secret: Optional[str] = None
     stripe_key_id: Optional[str] = None
     stripe_key_secret: Optional[str] = None
+    stripe_webhook_secret: Optional[str] = None
     paypal_key_id: Optional[str] = None
     paypal_key_secret: Optional[str] = None
+    paypal_webhook_id: Optional[str] = None
 
     support_email: str = ""
     support_phone: str = ""

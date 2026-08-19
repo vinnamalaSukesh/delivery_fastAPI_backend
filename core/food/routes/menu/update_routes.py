@@ -3,7 +3,6 @@ from fastapi import APIRouter, Depends, Body, Path
 from core.food.models.restaurant import Restaurant
 from ...schemas.menu import AddMenuItemSchema, MenuItemVariant, SpiceLevel, MenuAddonGroup, MenuAddon, updateMenuItemSchema, UpdateGlobalMenuItemSchema
 from ....common.models.globals import GlobalCatalog
-from ....services.jwt import getCurrentUserId
 from ....services.http import UnauthorizedError, NotFoundError
 from ...models.restaurant import Restaurant
 from ...models.menu import MenuItem, MenuCategories, MenuItemVariant, GlobalMenu
@@ -11,13 +10,15 @@ from bson import DBRef
 from ....common.models.staff import StoreType
 from ....services.staff import is_store_staff
 from ....common.models.auth import Role
+from ....services.auth_dependencies import require_role
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 @router.post('/{restaurant_id}/add')
-async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId), item: AddMenuItemSchema = Body(...)):
-    if not user or not any(role in user['roles'] for role in ['seller', 'store_manager']):
-        return UnauthorizedError('User not authorized to add menu items.')
-    
+async def add_menu_item(
+    restaurant_id: str = '',
+    user = Depends(require_role(Role.STORE_MANAGER, message="User not authorized to add menu items.")),
+    item: AddMenuItemSchema = Body(...),
+):
     restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
     if not restaurant or not await is_store_staff(user['id'], restaurant.id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]):
         return NotFoundError('Restaurant not found.')
@@ -84,10 +85,11 @@ async def add_menu_item(restaurant_id: str = '', user = Depends(getCurrentUserId
     return {"message": "Menu item added successfully", "menu_item_id": str(menu_item.id)}
 
 @router.put('/{item_id}')
-async def update_menu_item(item_id: str = Path(...), user = Depends(getCurrentUserId), item: updateMenuItemSchema = Body(...)):
-    if not user or 'store_manager' not in user['roles']:
-        return UnauthorizedError('User not authorized to update menu items.')
-   
+async def update_menu_item(
+    item_id: str = Path(...),
+    user = Depends(require_role(Role.STORE_MANAGER, message="User not authorized to update menu items.")),
+    item: updateMenuItemSchema = Body(...),
+):
     menu_item = await MenuItem.get(PydanticObjectId(item_id))
     if not menu_item:
         return NotFoundError('Menu item not found.')
@@ -158,10 +160,7 @@ async def update_menu_item(item_id: str = Path(...), user = Depends(getCurrentUs
     return {"message": "Menu item updated successfully", "menu_item_id": str(menu_item.id)}
 
 @router.delete('/{item_id}')
-async def delete_menu_item(item_id: str = Path(...), user = Depends(getCurrentUserId)):
-    if not user or 'store_manager' not in user['roles']:
-        return UnauthorizedError('User not authorized to delete menu items.')
-    
+async def delete_menu_item(item_id: str = Path(...), user = Depends(require_role(Role.STORE_MANAGER, message="User not authorized to delete menu items."))):
     menu_item = await MenuItem.get(PydanticObjectId(item_id))
     if not menu_item:
         return NotFoundError('Menu item not found.')
@@ -174,10 +173,10 @@ async def delete_menu_item(item_id: str = Path(...), user = Depends(getCurrentUs
     return {"message": "Menu item deleted successfully", "menu_item_id": str(item_id)}
 
 @router.post('/global-menu/new-item')
-async def add_global_menu_item(user = Depends(getCurrentUserId), item: UpdateGlobalMenuItemSchema = Body(...)):
-    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
-        return UnauthorizedError('User not authorized to add global menu items.')
-    
+async def add_global_menu_item(
+    user = Depends(require_role(Role.SELLER, message="User not authorized to add global menu items.")),
+    item: UpdateGlobalMenuItemSchema = Body(...),
+):
     category = await MenuCategories.get(PydanticObjectId(item.category))
     if not category:
         return NotFoundError('Menu category not found.')
@@ -196,10 +195,10 @@ async def add_global_menu_item(user = Depends(getCurrentUserId), item: UpdateGlo
     return {"message": "Global menu item added successfully", "global_menu_id": str(global_menu_item.id)}
 
 @router.post('/global-menu/bulk-add')
-async def add_global_menu_bulk(user = Depends(getCurrentUserId), items: list[str] = Body(...)):
-    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
-        return UnauthorizedError('User not authorized to add global menu items.')
-    
+async def add_global_menu_bulk(
+    user = Depends(require_role(Role.SELLER, message="User not authorized to add global menu items.")),
+    items: list[str] = Body(...),
+):
     added_items = []
     for item_id in items:
         menu_item = await GlobalCatalog.get(PydanticObjectId(item_id))
@@ -221,10 +220,11 @@ async def add_global_menu_bulk(user = Depends(getCurrentUserId), items: list[str
     return {"message": "Global menu items added successfully", "added_global_menu_ids": added_items}
 
 @router.put('/global-menu/{global_menu_id}')
-async def update_global_menu_item(user = Depends(getCurrentUserId), global_menu_id: str = Path(...), item: UpdateGlobalMenuItemSchema = Body(...)):
-    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
-        return UnauthorizedError('User not authorized to update global menu items.')
-    
+async def update_global_menu_item(
+    user = Depends(require_role(Role.SELLER, message="User not authorized to update global menu items.")),
+    global_menu_id: str = Path(...),
+    item: UpdateGlobalMenuItemSchema = Body(...),
+):
     global_menu_item = await GlobalMenu.get(PydanticObjectId(global_menu_id))
     if not global_menu_item:
         return NotFoundError('Global menu item not found.')
@@ -247,10 +247,10 @@ async def update_global_menu_item(user = Depends(getCurrentUserId), global_menu_
     return {"message": "Global menu item updated successfully", "global_menu_id": str(global_menu_item.id)}
 
 @router.delete('/global-menu/{global_menu_id}')
-async def delete_global_menu_item(user = Depends(getCurrentUserId), global_menu_id: str = Path(...)):
-    if not user or not any(role in ['seller', 'store_manager'] for role in user['roles']):
-        return UnauthorizedError('User not authorized to delete global menu items.')
-    
+async def delete_global_menu_item(
+    user = Depends(require_role(Role.SELLER, message="User not authorized to delete global menu items.")),
+    global_menu_id: str = Path(...),
+):
     global_menu_item = await GlobalMenu.get(PydanticObjectId(global_menu_id))
     if not global_menu_item:
         return NotFoundError('Global menu item not found.')

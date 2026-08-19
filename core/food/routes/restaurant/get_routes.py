@@ -185,6 +185,7 @@ async def get_restaurant(restaurant_id: str):
         'fssai_certificate': restaurant.fssai_certificate,
         'gst_number': restaurant.gst_number,
         'commission_rate': restaurant.commission_rate,
+        'commission_history': restaurant.commission_history,
         'franchise_fee': restaurant.franchise_fee,
 
         'account_holder_name': bankDetails.account_holder_name if bankDetails else None,

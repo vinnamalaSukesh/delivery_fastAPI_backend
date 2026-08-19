@@ -15,6 +15,8 @@ from ....food.models.menu import MenuItem
 from ....services.jwt import getCurrentUserId
 from ....services.http import *
 from ....services.staff import is_store_staff
+from ....services.audit import log_admin_action
+from ....services.auth_dependencies import require_role
 from ...schemas.orders import OrderCreate
 from ....services.payments import create_order as create_payment_order, verify_payment
 from bson import DBRef
@@ -454,9 +456,14 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
             global_config = await Config.get_instance()
             gateway = global_config.payment_gateway
 
+            # PayPal doesn't support INR (our default store currency) for
+            # checkout, so route PayPal orders through USD instead. This is a
+            # testing-only stand-in, not a real FX conversion.
+            payment_currency = 'USD' if gateway == PaymentGateway.PAYPAL else parent_order.currency
+
             payment_order = await create_payment_order(
                 amount=int(parent_order.final_price),
-                currency=parent_order.currency,
+                currency=payment_currency,
                 receipt=str(parent_order.id)
             )
 
@@ -469,9 +476,8 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
 
             if gateway == PaymentGateway.STRIPE:
                 base_response.update({
-                    'key_id': global_config.stripe_key_id,  # publishable key
-                    'client_secret': payment_order['client_secret'],
-                    'payment_intent_id': payment_order['id'],
+                    'checkout_url': payment_order['url'],
+                    'session_id': payment_order['id'],
                     'amount': payment_order['amount'],  # already in the smallest unit
                     'currency': payment_order['currency'],
                 })
@@ -482,7 +488,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
                     'client_id': global_config.paypal_key_id,
                     'paypal_order_id': payment_order['id'],
                     'amount': parent_order.final_price,
-                    'currency': parent_order.currency,
+                    'currency': payment_currency,
                 })
             else:  # RAZORPAY
                 base_response.update({
@@ -497,7 +503,8 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         except Exception as e:
             # If payment order creation fails, delete the order
             await parent_order.delete()
-            return {'error': f'Failed to create payment order: {str(e)}'}
+            logger.error(f'Failed to create payment order: {e}')
+            return InternalServerError(f'Failed to create payment order: {str(e)}')
     
     return {
         'message': 'Order created successfully',
@@ -527,7 +534,7 @@ async def verify_order_payment(
     razorpay_payment_id: Optional[str] = Body(None),
     razorpay_order_id: Optional[str] = Body(None),
     razorpay_signature: Optional[str] = Body(None),
-    stripe_payment_intent_id: Optional[str] = Body(None),
+    stripe_session_id: Optional[str] = Body(None),
     paypal_order_id: Optional[str] = Body(None),
     user: User = Depends(getCurrentUserId)
 ):
@@ -558,11 +565,11 @@ async def verify_order_payment(
         gateway = global_config.payment_gateway
 
         if gateway == PaymentGateway.STRIPE:
-            if not stripe_payment_intent_id:
-                return BadRequestError('stripe_payment_intent_id is required')
-            transaction_id = stripe_payment_intent_id
+            if not stripe_session_id:
+                return BadRequestError('stripe_session_id is required')
+            transaction_id = stripe_session_id
             payment_verified = await verify_payment(
-                payment_id=stripe_payment_intent_id,
+                payment_id=stripe_session_id,
                 order_id=None,
                 signature=None
             )
@@ -605,16 +612,16 @@ async def verify_order_payment(
 async def update_restaurant_order_status(
     restaurant_order_id: str,
     payload: OrderStatusUpdate = Body(...),
-    user: User = Depends(getCurrentUserId),
+    user: User = Depends(require_role(
+        Role.SELLER, Role.STORE_MANAGER, Role.STAFF, Role.ADMIN,
+        message="You are not authorized to update order status.",
+    )),
 ):
     """Restaurant/seller staff move a sub-order through its fulfillment states
     (accept, reject, preparing, ready_for_pickup, cancel; take-away orders can
     also be marked delivered directly once ready). Delivery-partner-owned
     states (driver_assigned, out_for_delivery) are out of scope here.
     """
-    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF, Role.ADMIN] for role in user['roles']):
-        return UnauthorizedError('You are not authorized to update order status.')
-
     restaurant_order = await RestaurantOrder.get(PydanticObjectId(restaurant_order_id))
     if not restaurant_order:
         return NotFoundError(f'Order with id {restaurant_order_id} not found')
@@ -656,6 +663,12 @@ async def update_restaurant_order_status(
     await restaurant_order.save()
 
     await _sync_parent_order_status(restaurant_order.order.ref.id)
+
+    if Role.ADMIN in user['roles']:
+        await log_admin_action(
+            user, action="order.status.override", entity_type="restaurant_order", entity_id=restaurant_order.id,
+            description=f"Overrode order status from {current_status} to {new_status}"
+        )
 
     return {
         'message': 'Order status updated successfully',

@@ -82,7 +82,11 @@ async def chat_with_agent(request: Request, payload: ChatRequest, user = Depends
         "messages": [HumanMessage(content=payload.prompt)],
         "image_url": payload.image,
         "coordinates": coordinates,
-        "user_id": user["id"] if user else None,
+        # ChatState.user_id is typed str | None, but getCurrentUserId returns a
+        # PydanticObjectId - InjectedState validates the whole state against ChatState
+        # before every tool call, so an unstringified ObjectId here fails that
+        # validation and silently blocks every tool (e.g. track_order) for logged-in users.
+        "user_id": str(user["id"]) if user else None,
         "llm": request.app.state.text_model,
         "image_model": request.app.state.image_model,
         "text_embeddings_model": request.app.state.text_embeddings_model,

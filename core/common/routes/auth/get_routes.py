@@ -13,6 +13,7 @@ from ....food.models.restaurant import Restaurant
 from ....common.models.staff import StaffRoles, StoreType
 from ....services.staff import is_store_staff, get_staff_store_ids
 from ...models.auth import Role
+from ....services.auth_dependencies import require_role
 router = APIRouter()
 from bson import DBRef
 
@@ -144,10 +145,7 @@ async def logout():
 class SellerProfileSchema(BaseModel):
     phone: str
 @router.post('/seller/profile')
-async def get_seller_profile(payload: SellerProfileSchema = Body(...), user = Depends(getCurrentUserId)):
-    if not user or 'admin' not in user['roles']:
-        return UnauthorizedError('User not authorized')
-    
+async def get_seller_profile(payload: SellerProfileSchema = Body(...), user = Depends(require_role(Role.ADMIN, message="User not authorized"))):
     user = await User.find_one(User.phone == payload.phone)
     if not user:
         return {"error": "Seller not found"}
@@ -173,9 +171,7 @@ async def get_customer_profile(user = Depends(getCurrentUserId)):
     return user
 
 @router.get('/{restaurant_id}/staff')
-async def get_staff(restaurant_id: str, user = Depends(getCurrentUserId)):
-    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF] for role in user['roles']):
-        return UnauthorizedError('You are not authorized to view staff members.')
+async def get_staff(restaurant_id: str, user = Depends(require_role(Role.SELLER, Role.STORE_MANAGER, Role.STAFF, message="You are not authorized to view staff members."))):
     restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
     if not restaurant:
         return NotFoundError('Restaurant not found.')
@@ -240,10 +236,7 @@ async def store_manager_login(payload: LoginPayload):
     }
 
 @router.get('/store-manager/staff')
-async def store_manager_staff(manager = Depends(getCurrentUserId)):
-    if not manager or not _has_any_role(manager['roles'], MANAGER_ROLES):
-        return UnauthorizedError('Only sellers and store managers can view staff')
-
+async def store_manager_staff(manager = Depends(require_role(*MANAGER_ROLES, message="Only sellers and store managers can view staff"))):
     store_id, store_type = await _get_manager_store(manager['id'], manager['roles'])
     if not store_id:
         return NotFoundError('No store found for this account')
@@ -252,10 +245,7 @@ async def store_manager_staff(manager = Depends(getCurrentUserId)):
 
 
 @router.post('/staff/verify')
-async def staff_verify(payload: StaffVerifyPayload, manager = Depends(getCurrentUserId)):
-    if not manager or not _has_any_role(manager['roles'], MANAGER_ROLES):
-        return UnauthorizedError('Only sellers and store managers can verify staff')
-
+async def staff_verify(payload: StaffVerifyPayload, manager = Depends(require_role(*MANAGER_ROLES, message="Only sellers and store managers can verify staff"))):
     store_id, store_type = await _get_manager_store(manager['id'], manager['roles'])
     if not store_id:
         return NotFoundError('No store found for this account')
@@ -276,9 +266,7 @@ async def staff_verify(payload: StaffVerifyPayload, manager = Depends(getCurrent
 
 
 @router.post('/staff/set_pin')
-async def staff_set_pin(payload: StaffSetPinPayload, manager = Depends(getCurrentUserId)):
-    if not manager or not _has_any_role(manager['roles'], MANAGER_ROLES):
-        return UnauthorizedError('Only sellers and store managers can set staff PINs')
+async def staff_set_pin(payload: StaffSetPinPayload, manager = Depends(require_role(*MANAGER_ROLES, message="Only sellers and store managers can set staff PINs"))):
     if not payload.pin.isdigit() or len(payload.pin) != PIN_LENGTH:
         return UnprocessableEntityError(f'PIN must be {PIN_LENGTH} digits')
 
@@ -302,10 +290,7 @@ async def staff_set_pin(payload: StaffSetPinPayload, manager = Depends(getCurren
 
 
 @router.post('/staff/pin_verify')
-async def staff_pin_verify(payload: StaffPinVerifyPayload, manager = Depends(getCurrentUserId)):
-    if not manager or not _has_any_role(manager['roles'], MANAGER_ROLES):
-        return UnauthorizedError('Only sellers and store managers can sign staff in on this device')
-
+async def staff_pin_verify(payload: StaffPinVerifyPayload, manager = Depends(require_role(*MANAGER_ROLES, message="Only sellers and store managers can sign staff in on this device"))):
     store_id, store_type = await _get_manager_store(manager['id'], manager['roles'])
     if not store_id:
         return NotFoundError('No store found for this account')

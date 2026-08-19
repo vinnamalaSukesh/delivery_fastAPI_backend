@@ -1,15 +1,13 @@
 from fastapi import APIRouter, Depends
 from ...models.globals import Config
-from ....services.jwt import getCurrentUserId
-from ....services.http import UnauthorizedError
+from ...models.auth import Role
+from ....services.audit import log_admin_action
+from ....services.auth_dependencies import require_role
 
 router = APIRouter()
 
 @router.put("/config")
-async def update_config(updated_config: Config, user=Depends(getCurrentUserId)):
-    if not user or 'super_admin' not in user['roles']:
-        return UnauthorizedError("Only super admins can update config.")
-
+async def update_config(updated_config: Config, user=Depends(require_role(Role.SUPER_ADMIN, message="Only super admins can update config."))):
     config = await Config.get_instance()
 
     # App settings
@@ -27,8 +25,10 @@ async def update_config(updated_config: Config, user=Depends(getCurrentUserId)):
     config.razorpay_webhook_secret = updated_config.razorpay_webhook_secret
     config.stripe_key_id = updated_config.stripe_key_id
     config.stripe_key_secret = updated_config.stripe_key_secret
+    config.stripe_webhook_secret = updated_config.stripe_webhook_secret
     config.paypal_key_id = updated_config.paypal_key_id
     config.paypal_key_secret = updated_config.paypal_key_secret
+    config.paypal_webhook_id = updated_config.paypal_webhook_id
     config.support_email = updated_config.support_email
     config.support_phone = updated_config.support_phone
     config.whatsapp_number = updated_config.whatsapp_number
@@ -79,4 +79,8 @@ async def update_config(updated_config: Config, user=Depends(getCurrentUserId)):
     config.cloudinary_cloud_name = updated_config.cloudinary_cloud_name
 
     await config.save()
+    await log_admin_action(
+        user, action="config.update", entity_type="config", entity_id=config.id,
+        description="Updated global platform configuration"
+    )
     return config

@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends
 from ...models.auth import User, Region, Role
 from ...schemas.region import AddUpdateRegion, AddAdmin
-from ....services.jwt import getCurrentUserId
 from ....services.http import *
+from ....services.audit import log_admin_action
+from ....services.auth_dependencies import require_role
 from datetime import datetime
 from beanie.operators import In
 import bcrypt
@@ -11,10 +12,10 @@ from pydantic import BaseModel
 
 router = APIRouter()
 @router.post('/region')
-async def create_region(region: AddUpdateRegion, user = Depends(getCurrentUserId)):
-    if not user or 'super_admin' not in user['roles']:
-        return UnauthorizedError("Only super admins can create regions.")
-        
+async def create_region(
+    region: AddUpdateRegion,
+    user = Depends(require_role(Role.SUPER_ADMIN, message="Only super admins can create regions.")),
+):
     existing_region = await Region.find_one(Region.code == region.code)
     if existing_region:
         return ConflictError(f"Region with code '{region.code}' already exists.")
@@ -42,13 +43,18 @@ async def create_region(region: AddUpdateRegion, user = Depends(getCurrentUserId
         updated_at=datetime.utcnow()
     )
     await new_region.save()
+    await log_admin_action(
+        user, action="region.create", entity_type="region", entity_id=new_region.id,
+        description=f"Created region '{new_region.name}' ({new_region.code})"
+    )
     return {"message": "Region created successfully", "region_id": str(new_region.id)}
 
 @router.put('/{region_id}')
-async def update_region(region_id: str, region: AddUpdateRegion, user = Depends(getCurrentUserId)):
-    if not user or 'super_admin' not in user['roles']:
-        return UnauthorizedError("Only super admins can update regions.")
-    
+async def update_region(
+    region_id: str,
+    region: AddUpdateRegion,
+    user = Depends(require_role(Role.SUPER_ADMIN, message="Only super admins can update regions.")),
+):
     existing_region = await Region.find_one(Region.id == region_id)
     if not existing_region:
         return NotFoundError("Region not found.")
@@ -67,16 +73,21 @@ async def update_region(region_id: str, region: AddUpdateRegion, user = Depends(
     existing_region.updated_at = datetime.utcnow()
     
     await existing_region.save()
+    await log_admin_action(
+        user, action="region.update", entity_type="region", entity_id=existing_region.id,
+        description=f"Updated region '{existing_region.name}' ({existing_region.code})"
+    )
     return {"message": "Region updated successfully"}
 
 class RegionUpdateIndicesSchema(BaseModel):
     h3_indices: list[str]
     mode: str  # "add" or "remove"
 @router.put('/region/{region_id}/update-indices')
-async def update_region_indices(region_id: str, payload: RegionUpdateIndicesSchema, user = Depends(getCurrentUserId)):
-    if not user or 'super_admin' not in user['roles']:
-        return UnauthorizedError("Only super admins can update region indices.")
-    
+async def update_region_indices(
+    region_id: str,
+    payload: RegionUpdateIndicesSchema,
+    user = Depends(require_role(Role.SUPER_ADMIN, message="Only super admins can update region indices.")),
+):
     region = await Region.get(PydanticObjectId(region_id))
     if not region:
         return NotFoundError("Region not found.")
@@ -101,19 +112,27 @@ async def update_region_indices(region_id: str, payload: RegionUpdateIndicesSche
     
     region.updated_at = datetime.utcnow()
     await region.save()
+    await log_admin_action(
+        user, action="region.update_indices", entity_type="region", entity_id=region.id,
+        description=f"{payload.mode.capitalize()}ed {len(payload.h3_indices)} h3 index(es) on region '{region.name}'"
+    )
     return {"message": "Region indices updated successfully"}
 
 @router.post('/admin')
-async def add_admin(admin: AddAdmin, user = Depends(getCurrentUserId)):
-    if not user or 'super_admin' not in user['roles']:
-        return UnauthorizedError("Only super admins can add admins.")
-    
+async def add_admin(
+    admin: AddAdmin,
+    user = Depends(require_role(Role.SUPER_ADMIN, message="Only super admins can add admins.")),
+):
     existing_user = await User.find_one(User.phone == admin.phone)
     if existing_user:
         existing_user.roles.append('admin')
         await existing_user.save()
+        await log_admin_action(
+            user, action="admin.grant_role", entity_type="user", entity_id=existing_user.id,
+            description=f"Granted admin role to existing user '{existing_user.name or existing_user.phone}'"
+        )
         return {"message": "Admin role added to existing user", "admin_id": str(existing_user.id)}
-    
+
     new_admin = User(
         name=admin.name,
         email=admin.email,
@@ -124,4 +143,8 @@ async def add_admin(admin: AddAdmin, user = Depends(getCurrentUserId)):
         created_at=datetime.utcnow()
     )
     await new_admin.save()
+    await log_admin_action(
+        user, action="admin.create", entity_type="user", entity_id=new_admin.id,
+        description=f"Created new admin user '{new_admin.name}'"
+    )
     return {"message": "Admin added successfully", "admin_id": str(new_admin.id)}

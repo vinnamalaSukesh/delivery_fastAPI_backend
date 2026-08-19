@@ -1,8 +1,10 @@
 from beanie import PydanticObjectId
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Depends
 from ...models.globals import GlobalCatalog
+from ...models.auth import Role
 from ...schemas.catalog import GlobalCatalog as GlobalCatalogSchema
 from ....food.models.menu import MenuCategories
+from ....services.auth_dependencies import require_role
 from bson import DBRef
 
 router = APIRouter(tags=['Global Catalog Operations'])
@@ -19,7 +21,7 @@ async def get_global_catalog(type: str, skip: int = Query(0, ge=0), limit: int =
     return {"items": items, "total_count": total_count}
 
 @router.post("/global-catalog")
-async def create_global_catalog(item: GlobalCatalogSchema):
+async def create_global_catalog(item: GlobalCatalogSchema, user=Depends(require_role(Role.SUPER_ADMIN))):
     new_item = GlobalCatalog(
         name=item.name,
         description=item.description,
@@ -35,7 +37,7 @@ async def create_global_catalog(item: GlobalCatalogSchema):
     return new_item
 
 @router.put("/global-catalog/{item_id}")
-async def update_global_catalog(item_id: str, item: GlobalCatalogSchema):
+async def update_global_catalog(item_id: str, item: GlobalCatalogSchema, user=Depends(require_role(Role.SUPER_ADMIN))):
     updated_item = await GlobalCatalog.find_one(GlobalCatalog.id == PydanticObjectId(item_id))
     if not updated_item:
         return {"error": "Item not found"}
@@ -55,7 +57,7 @@ async def update_global_catalog(item_id: str, item: GlobalCatalogSchema):
     return updated_item
 
 @router.delete("/global-catalog/{item_id}")
-async def delete_global_catalog(item_id: str):
+async def delete_global_catalog(item_id: str, user=Depends(require_role(Role.SUPER_ADMIN))):
     item = await GlobalCatalog.find_one(GlobalCatalog.id == PydanticObjectId(item_id))
     if not item:
         return {"error": "Item not found"}

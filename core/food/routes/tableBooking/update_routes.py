@@ -5,6 +5,8 @@ from ....common.models.staff import StoreType
 from ...models.restaurant import Restaurant
 from ....services.jwt import getCurrentUserId
 from ....services.staff import is_store_staff
+from ....services.audit import log_admin_action
+from ....services.auth_dependencies import require_role
 from ....services.http import *
 from bson import DBRef
 from beanie import PydanticObjectId
@@ -39,11 +41,8 @@ async def create_table_reservation(reservation: TableReservationSchema, user: st
 async def update_table_reservation_status(
     order_id: str,
     payload: TableReservationStatusUpdate = Body(...),
-    user: str = Depends(getCurrentUserId),
+    user: str = Depends(require_role(Role.SELLER, Role.STORE_MANAGER, Role.STAFF, Role.ADMIN)),
 ):
-    if not user or not any(role in [Role.SELLER, Role.STORE_MANAGER, Role.STAFF, Role.ADMIN] for role in user['roles']):
-        return UnauthorizedError('Unauthorized access')
-
     reservation = await TableReservation.get(PydanticObjectId(order_id))
     if not reservation:
         return NotFoundError('Table reservation not found')
@@ -72,4 +71,11 @@ async def update_table_reservation_status(
 
     reservation.status = new_status
     await reservation.save()
+
+    if Role.ADMIN in user['roles']:
+        await log_admin_action(
+            user, action="table_reservation.status.override", entity_type="table_reservation", entity_id=reservation.id,
+            description=f"Overrode reservation status from {current_status} to {new_status}"
+        )
+
     return {'success': True, 'message': 'Table reservation status updated successfully', 'data': reservation}

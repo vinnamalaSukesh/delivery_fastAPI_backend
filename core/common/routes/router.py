@@ -65,3 +65,9 @@ router.include_router(reviews_update_router)
 
 from .webhooks.razorpay_routes import router as razorpay_webhook_router
 router.include_router(razorpay_webhook_router)
+
+from .webhooks.stripe_routes import router as stripe_webhook_router
+router.include_router(stripe_webhook_router)
+
+from .webhooks.paypal_routes import router as paypal_webhook_router
+router.include_router(paypal_webhook_router)

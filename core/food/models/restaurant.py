@@ -27,6 +27,11 @@ class VerificationHistory(BaseModel):
     status: VerificationStatus
     remarks: Optional[str] = None
 
+class CommissionHistory(BaseModel):
+    commission: float
+    updated_by: PydanticObjectId
+    updated_at: datetime
+
 class Restaurant(Document, Store):
     cuisine_types: List[str]
     is_pure_veg: bool
@@ -47,6 +52,7 @@ class Restaurant(Document, Store):
     allow_take_away: Optional[bool] = False
     tables_for_booking: Optional[List[Tables]] = []
     verification_history: Optional[List[VerificationHistory]] = []
+    commission_history: Optional[List[CommissionHistory]] = []
     created_at: datetime
     updated_at: datetime
     class Settings:

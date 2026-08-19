@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, Body
 from beanie import PydanticObjectId
-from ...models.coupons import Coupon, CreatedBYRole, GiftCard, Wallet
+from ...models.coupons import Coupon, CreatedBYRole, CouponType, GiftCard, Wallet
 from ....common.models.auth import User, Role
+from ....food.models.restaurant import Restaurant
 from ....services.jwt import getCurrentUserId
+from ....services.auth_dependencies import require_role
 from ....services.http import *
 from datetime import datetime, timedelta
 from bson import DBRef
@@ -14,19 +16,39 @@ router = APIRouter()
 def _get_user_id(user):
     return user.get('id') if isinstance(user, dict) else getattr(user, 'id', None)
 
+
+async def _owned_restaurant_ids(user_id) -> set[str]:
+    own_restaurants = await Restaurant.find(Restaurant.owner == DBRef("users", PydanticObjectId(user_id))).to_list()
+    return {str(r.id) for r in own_restaurants}
+
+
+async def _validate_seller_scope(coupon: CouponSchema, user_id):
+    """Sellers may only manage RESTAURANT_SPECIFIC coupons scoped to restaurants they own."""
+    if coupon.type != CouponType.RESTAURANT_SPECIFIC:
+        return UnauthorizedError("Sellers can only create restaurant-specific coupons")
+    if not coupon.applicable_restaurants:
+        return UnauthorizedError("applicable_restaurants is required for a restaurant-specific coupon")
+    owned = await _owned_restaurant_ids(user_id)
+    if not set(coupon.applicable_restaurants).issubset(owned):
+        return UnauthorizedError("You can only scope coupons to restaurants you own")
+    return None
+
+
 @router.post('/create')
-async def create_coupon(coupon: CouponSchema, user: PydanticObjectId = Depends(getCurrentUserId)):
-    if not user:
-        return UnauthorizedError("User not authenticated")
-    
-    # Determine created_by_role from user's roles
-    created_by_role = CreatedBYRole.SUPER_ADMIN if Role.SUPER_ADMIN in user['roles'] else CreatedBYRole.SELLER
-    
+async def create_coupon(coupon: CouponSchema, user = Depends(require_role(Role.SUPER_ADMIN, Role.SELLER))):
+    is_super_admin = Role.SUPER_ADMIN in user['roles']
+    if not is_super_admin:
+        error = await _validate_seller_scope(coupon, user['id'])
+        if error:
+            return error
+
+    created_by_role = CreatedBYRole.SUPER_ADMIN if is_super_admin else CreatedBYRole.SELLER
+
     # Parse datetime strings
     from dateutil import parser
     start_date = parser.parse(coupon.start_date) if isinstance(coupon.start_date, str) else coupon.start_date
     end_date = parser.parse(coupon.end_date) if isinstance(coupon.end_date, str) else coupon.end_date
-    
+
     new_coupon = Coupon(
         code=coupon.code,
         type=coupon.type,
@@ -44,6 +66,7 @@ async def create_coupon(coupon: CouponSchema, user: PydanticObjectId = Depends(g
         createdBy=DBRef("users", PydanticObjectId(user['id'])),
         applicable_item_categories=coupon.applicable_item_categories,
         applicable_regions=coupon.applicable_regions,
+        applicable_restaurants=coupon.applicable_restaurants,
         applicable_item_types=coupon.applicable_item_types,
         user_segments=coupon.user_segments,
         created_at=datetime.utcnow()
@@ -52,17 +75,19 @@ async def create_coupon(coupon: CouponSchema, user: PydanticObjectId = Depends(g
     return {"message": "Coupon created successfully", "coupon_id": str(new_coupon.id)}
 
 @router.put('/update/{coupon_id}')
-async def update_coupon(coupon_id: str, coupon: CouponSchema, user: PydanticObjectId = Depends(getCurrentUserId)):
-    if not user:
-        return UnauthorizedError("User not authenticated")
-    
+async def update_coupon(coupon_id: str, coupon: CouponSchema, user = Depends(require_role(Role.SUPER_ADMIN, Role.SELLER))):
     existing_coupon = await Coupon.get(PydanticObjectId(coupon_id))
     if not existing_coupon:
         return NotFoundError("Coupon not found")
-    
-    if existing_coupon.createdBy.ref.id != user['id']:
-        return UnauthorizedError("You do not have permission to update this coupon")
-    
+
+    is_super_admin = Role.SUPER_ADMIN in user['roles']
+    if not is_super_admin:
+        if existing_coupon.createdBy.ref.id != user['id']:
+            return UnauthorizedError("You do not have permission to update this coupon")
+        error = await _validate_seller_scope(coupon, user['id'])
+        if error:
+            return error
+
     # Parse datetime strings
     from dateutil import parser
     start_date = parser.parse(coupon.start_date) if isinstance(coupon.start_date, str) else coupon.start_date
@@ -81,24 +106,22 @@ async def update_coupon(coupon_id: str, coupon: CouponSchema, user: PydanticObje
     existing_coupon.is_active = coupon.is_active
     existing_coupon.applicable_item_categories = coupon.applicable_item_categories
     existing_coupon.applicable_regions = coupon.applicable_regions
+    existing_coupon.applicable_restaurants = coupon.applicable_restaurants
     existing_coupon.applicable_item_types = coupon.applicable_item_types
     existing_coupon.user_segments = coupon.user_segments
-    
+
     await existing_coupon.save()
     return {"message": "Coupon updated successfully", "coupon_id": str(existing_coupon.id)}
 
 @router.delete('/delete/{coupon_id}')
-async def delete_coupon(coupon_id: str, user: PydanticObjectId = Depends(getCurrentUserId)):
-    if not user:
-        return UnauthorizedError("User not authenticated")
-    
+async def delete_coupon(coupon_id: str, user = Depends(require_role(Role.SUPER_ADMIN, Role.SELLER))):
     existing_coupon = await Coupon.get(PydanticObjectId(coupon_id))
     if not existing_coupon:
         return NotFoundError("Coupon not found")
-    
-    if existing_coupon.createdBy.ref.id != user['id']:
+
+    if Role.SUPER_ADMIN not in user['roles'] and existing_coupon.createdBy.ref.id != user['id']:
         return UnauthorizedError("You do not have permission to delete this coupon")
-    
+
     await existing_coupon.delete()
     return {"message": "Coupon deleted successfully"}
 

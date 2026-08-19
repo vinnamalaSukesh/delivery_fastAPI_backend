@@ -13,6 +13,7 @@ from .common.models.order import *
 from .common.models.address import *
 from .common.models.review import *
 from .common.models.coupons import *
+from .common.models.audit_log import *
 from logging import getLogger
 
 logger = getLogger(__name__)
@@ -22,7 +23,7 @@ MODELS = [User, Config, Region, BankDetails, Address,
          Restaurant, StaffRoles, DeliveryPartner,
          GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
          Cart, Order, RestaurantOrder, TableReservation, PaymentTransaction, Review, ItemRating,
-         Coupon, GiftCard, Transaction, Wallet
+         Coupon, GiftCard, Transaction, Wallet, AuditLog
         ]
 
 async def init_db():

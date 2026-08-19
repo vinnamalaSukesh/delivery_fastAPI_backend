@@ -17,6 +17,11 @@ class VerificationHistory(BaseModel):
     status: VerificationStatus
     remarks: Optional[str] = None
 
+class CommissionHistory(BaseModel):
+    commission: float
+    updated_by: PydanticObjectId
+    updated_at: datetime
+
 class RegisterRestaurantSchema(BaseModel):
     user_id: Optional[PydanticObjectId | str] = None
 
@@ -64,6 +69,7 @@ class RegisterRestaurantSchema(BaseModel):
     rating: Optional[float] = 0.0
     review_count: Optional[int] = 0
     verification_history: Optional[List[VerificationHistory]] = []
+    commission_history: Optional[List[CommissionHistory]] = []
     verified: Optional[bool] = False
 
 class UpdateRestaurantSchema(BaseModel):
@@ -93,7 +99,6 @@ class UpdateRestaurantSchema(BaseModel):
     fssai_number: Optional[str] = None
     fssai_certificate: Optional[str] = None
     gst_number: Optional[str] = None
-    commission_rate: Optional[float] = 0.0
     franchise_fee: Optional[float] = 0.0
 
     cover_image: Optional[str] = None
@@ -121,4 +126,7 @@ class UpdateRestaurantSchema(BaseModel):
     account_type : Optional[str] = None
     upi_id : Optional[str] = None
     bank_verified : Optional[bool] = False
+
+class UpdateCommissionSchema(BaseModel):
+    commission_rate: float
     

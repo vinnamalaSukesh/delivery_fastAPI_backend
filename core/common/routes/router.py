@@ -3,9 +3,11 @@ router = APIRouter()
 
 from .auth.create_update_routes import router as auth_update_router
 from .auth.get_routes import router as auth_get_router
+from .auth.delivery_routes import router as auth_delivery_router
 auth_router = APIRouter(prefix='/auth', tags=['Authentication'])
 auth_router.include_router(auth_update_router)
 auth_router.include_router(auth_get_router)
+auth_router.include_router(auth_delivery_router)
 
 from .admin.create_update_routes import router as admin_update_router
 from .admin.get_routes import router as admin_get_router

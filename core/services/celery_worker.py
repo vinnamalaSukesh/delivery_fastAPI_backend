@@ -2,7 +2,6 @@ import os
 from celery import Celery
 from datetime import datetime, timedelta, timezone
 import asyncio
-from fastapi_mail import FastMail, MessageSchema, ConnectionConfig, MessageType
 from ..config import settings
 
 def get_redis_url():
@@ -28,62 +27,34 @@ def get_redis_url():
 REDIS_URL = get_redis_url()
 celery_app = Celery("worker", broker=REDIS_URL, backend=REDIS_URL)
 
-# FastMail configuration for Gmail with optimizations
-mail_conf = ConnectionConfig(
-    MAIL_USERNAME = "sukeshreddy319@gmail.com",
-    MAIL_PASSWORD = "hywz olwo orcj mgpl",
-    MAIL_FROM = "sukeshreddy319@gmail.com",
-    MAIL_PORT = 587,
-    MAIL_SERVER = "smtp.gmail.com",
-    MAIL_STARTTLS = True,
-    MAIL_SSL_TLS = False,
-    USE_CREDENTIALS = True,
-    VALIDATE_CERTS = True,
-    TIMEOUT = 60  # Add timeout to prevent hanging
-)
+async def _send_email(to_email: str, subject: str, body_content: str) -> None:
+    from ..database import init_db
+    from ..common.models.globals import Config
+    from .email_service import get_email_service
 
-# Create a global FastMail instance to reuse connections
-fm = FastMail(mail_conf)
+    await init_db()
+    config = await Config.get_instance()
+    email_service = get_email_service(config)
+    await email_service.send(to_email, subject, body_content)
 
 @celery_app.task(name="core.services.celery_worker.send_welcome_email_task")
 def send_welcome_email_task(to_email: str, name: str):
     subject = "Welcome to the Platform"
     body_content = f"Hello {name},<br><br>Welcome to our platform! Your seller account is ready."
-    
-    message = MessageSchema(
-        subject=subject,
-        recipients=[to_email],
-        body=body_content,
-        subtype=MessageType.html
-    )
-    
-    async def send_async():
-        await fm.send_message(message)
-        
-    asyncio.run(send_async())
+
+    asyncio.run(_send_email(to_email, subject, body_content))
     return f"SUCCESS: Email sent to {to_email}"
 
 @celery_app.task(name="core.services.celery_worker.send_gmail_task")
 def send_gmail_task(email_to: str, subject: str, body_content: str):
     import time
     start_time = time.time()
-    
-    message = MessageSchema(
-        subject=subject,
-        recipients=[email_to],
-        body=body_content,
-        subtype=MessageType.html
-    )
-    
-    async def send_async():
-        await fm.send_message(message)
-    
-    # Use asyncio.run for better performance
-    asyncio.run(send_async())
-    
+
+    asyncio.run(_send_email(email_to, subject, body_content))
+
     end_time = time.time()
     execution_time = end_time - start_time
-    return f"Gmail sent successfully to {email_to} in {execution_time:.2f} seconds"
+    return f"Email sent successfully to {email_to} in {execution_time:.2f} seconds"
 
 celery_app.conf.beat_schedule = {
     "sync-user-segments-every-2-min": {

@@ -25,6 +25,15 @@ class LLMProvider(str, Enum):
     OPENROUTER = "openrouter"
     GEMINI = "gemini"
     OPENAI = "openai"
+
+class EmailProvider(str, Enum):
+    SMTP = "smtp"
+    SENDGRID = "sendgrid"
+    SES = "ses"
+
+class OTPProvider(str, Enum):
+    TWILIO = "twilio"
+    MSG91 = "msg91"
 class Config(Document):
     id: str = Field(default="global_config", alias="_id")
     app_name: str = "Sattvic foods"
@@ -109,6 +118,42 @@ class Config(Document):
 
     # Cloudinary (cloud_provider_api_key = api_key, cloud_provider_secret_key = api_secret)
     cloudinary_cloud_name: Optional[str] = None  # Cloudinary cloud name
+
+    # Email Configuration - pick a provider and fill in only that provider's fields below,
+    # so credentials can be swapped/rotated from the admin panel without touching code or .env.
+    email_provider: EmailProvider = EmailProvider.SMTP
+    email_from_address: Optional[str] = None
+    email_from_name: Optional[str] = None
+
+    # SMTP (covers Gmail, Outlook, Zoho, or any custom mail server)
+    smtp_host: Optional[str] = None
+    smtp_port: int = 587
+    smtp_username: Optional[str] = None
+    smtp_password: Optional[str] = None
+    smtp_use_tls: bool = True
+
+    # SendGrid
+    sendgrid_api_key: Optional[str] = None
+
+    # AWS SES
+    ses_access_key: Optional[str] = None
+    ses_secret_key: Optional[str] = None
+    ses_region: Optional[str] = None
+
+    # OTP / SMS Configuration - pick a provider and fill in only that provider's fields below,
+    # so credentials can be swapped/rotated from the admin panel without touching code or .env.
+    otp_provider: OTPProvider = OTPProvider.TWILIO
+    default_country_code: str = "+91"  # prepended to phone numbers that don't already start with "+"
+
+    # Twilio
+    twilio_account_sid: Optional[str] = None
+    twilio_auth_token: Optional[str] = None
+    twilio_phone_number: Optional[str] = None
+
+    # MSG91
+    msg91_auth_key: Optional[str] = None
+    msg91_template_id: Optional[str] = None
+    msg91_sender_id: Optional[str] = None
 
     @classmethod
     async def get_instance(cls) -> "Config":

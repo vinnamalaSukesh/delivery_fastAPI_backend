@@ -78,6 +78,30 @@ async def update_config(updated_config: Config, user=Depends(require_role(Role.S
     config.azure_container_name = updated_config.azure_container_name
     config.cloudinary_cloud_name = updated_config.cloudinary_cloud_name
 
+    # Email
+    config.email_provider = updated_config.email_provider
+    config.email_from_address = updated_config.email_from_address
+    config.email_from_name = updated_config.email_from_name
+    config.smtp_host = updated_config.smtp_host
+    config.smtp_port = updated_config.smtp_port
+    config.smtp_username = updated_config.smtp_username
+    config.smtp_password = updated_config.smtp_password
+    config.smtp_use_tls = updated_config.smtp_use_tls
+    config.sendgrid_api_key = updated_config.sendgrid_api_key
+    config.ses_access_key = updated_config.ses_access_key
+    config.ses_secret_key = updated_config.ses_secret_key
+    config.ses_region = updated_config.ses_region
+
+    # OTP / SMS
+    config.otp_provider = updated_config.otp_provider
+    config.default_country_code = updated_config.default_country_code
+    config.twilio_account_sid = updated_config.twilio_account_sid
+    config.twilio_auth_token = updated_config.twilio_auth_token
+    config.twilio_phone_number = updated_config.twilio_phone_number
+    config.msg91_auth_key = updated_config.msg91_auth_key
+    config.msg91_template_id = updated_config.msg91_template_id
+    config.msg91_sender_id = updated_config.msg91_sender_id
+
     await config.save()
     await log_admin_action(
         user, action="config.update", entity_type="config", entity_id=config.id,

@@ -152,27 +152,26 @@ class TestUpdateCustomerInfo:
 class TestSendOTP:
     """Test suite for OTP sending functionality."""
     
-    @patch('core.services.otp.send_sms')
+    @patch('core.common.routes.auth.create_update_routes.get_otp_service')
     async def test_send_otp_success(
         self,
-        mock_send_sms: AsyncMock,
+        mock_get_otp_service,
         client: AsyncClient,
         test_db
     ):
         """Test successfully sending OTP to a phone number."""
         # Arrange
-        mock_send_sms.return_value = True
+        mock_get_otp_service.return_value.send_otp = AsyncMock(return_value=None)
         phone_number = "+1234567890"
         payload = {"phone_number": phone_number}
-        
+
         # Act
         response = await client.post("/api/auth/send-otp", json=payload)
-        
+
         # Assert
         assert response.status_code == 200
-        # Check that send_sms was called
-        # mock_send_sms.assert_called_once()
-    
+        mock_get_otp_service.return_value.send_otp.assert_called_once()
+
     async def test_send_otp_stores_in_redis(
         self,
         client: AsyncClient,
@@ -184,11 +183,12 @@ class TestSendOTP:
         client.app.state.redis = mock_redis
         phone_number = "+1234567890"
         payload = {"phone_number": phone_number}
-        
+
         # Act
-        with patch('core.services.otp.send_sms', return_value=True):
+        with patch('core.common.routes.auth.create_update_routes.get_otp_service') as mock_get_otp_service:
+            mock_get_otp_service.return_value.send_otp = AsyncMock(return_value=None)
             response = await client.post("/api/auth/send-otp", json=payload)
-        
+
         # Assert
         assert response.status_code == 200
         # Verify Redis set was called

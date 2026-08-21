@@ -30,6 +30,7 @@ dependencies = [
     "qdrant-client>=1.18.0",
     "razorpay>=2.0.0",
     "redis>=7.1.0",
+    "sendgrid>=6.11.0",
     "sqlmodel>=0.0.27",
     "stripe>=15.0.1",
     "twilio>=9.9.0",

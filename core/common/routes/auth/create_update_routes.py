@@ -2,24 +2,22 @@ from beanie import PydanticObjectId
 from fastapi import APIRouter, Body, Request, Depends
 from datetime import datetime, timezone
 from redis.asyncio import Redis
-from twilio.rest import Client
 from bson import DBRef
 import bcrypt
 from ...models.auth import User, Role
 from ...models.globals import Config
 from ....services.http import ConflictError, NotFoundError, UnauthorizedError, BadRequestError
 from ....services.jwt import create_access_token, create_refresh_token, getCurrentUserId
-from ....services.otp import generate_otp, send_sms
+from ....services.otp import generate_otp
+from ....services.otp_service import get_otp_service
 from ...schemas.auth import *
 from ....config import settings
 from ....food.models.restaurant import Restaurant
 from ....common.models.staff import StaffRoles, StoreType
 from ....services.staff import is_store_staff
-from ....services.celery_worker import send_gmail_task
 from ....services.auth_dependencies import require_role
 router = APIRouter()
 
-twilio_client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
 redis_client: Redis = None
 
 @router.put('/update')
@@ -62,17 +60,14 @@ async def send_otp(payload: OTPRequest, request: Request):
     phone = payload.phone_number
     otp = generate_otp()
     redis_key = f"otp:{phone}"
-    print(f"Generated OTP for {phone}: {otp}")
 
     redis_client: Redis = request.app.state.redis
-    print(f"App is connected to Redis at: {redis_client.connection_pool.connection_kwargs}")
-
     await redis_client.setex(redis_key, settings.otp_expiration_seconds, otp)
-    print(f"Stored OTP in Redis with key {redis_key} and expiration {settings.otp_expiration_seconds} seconds.")
-    
-    # msg_body = f"Your verification code is: {otp}. It expires in 5 minutes."
-    # await send_sms(phone, msg_body)
-    
+
+    config = await Config.get_instance()
+    otp_service = get_otp_service(config)
+    await otp_service.send_otp(phone, otp, settings.otp_expiration_seconds)
+
     return {"message": "OTP sent successfully", "expires_in": settings.otp_expiration_seconds}
 
 @router.post("/verify-otp")
@@ -87,7 +82,7 @@ async def verify_otp(payload: OTPVerify, request: Request):
         return NotFoundError('Otp not found to the specified phone no:')
     if stored_otp != input_otp:
         raise ConflictError('Otp not match!')
-    # await redis_client.delete(redis_key)
+    await redis_client.delete(redis_key)
     user = await User.find_one({ "phone": phone })
     if not user:
         user = User( phone=phone, roles=[Role.CUSTOMER],is_active=True, created_at=datetime.now(timezone.utc) )
@@ -106,7 +101,7 @@ async def verify_otp_and_login(payload: OTPVerify, request: Request):
         return NotFoundError('Otp not found to the specified phone no:')
     if stored_otp != input_otp:
         raise ConflictError('Otp not match!')
-    # await redis_client.delete(redis_key)
+    await redis_client.delete(redis_key)
     user = await User.find_one({ "phone": phone })
     if not user:
         user = User( phone=phone, roles=[Role.CUSTOMER],is_active=True, created_at=datetime.now(timezone.utc) )
@@ -202,12 +197,3 @@ async def remove_staff(
         raise NotFoundError('Staff role not found.')
     await store_role.delete()
     return {"message": "Staff member removed successfully."}
-
-class SendEmailPayload(BaseModel):
-    email_to: str
-    subject: str
-    body_content: str
-@router.get('/send-email')
-async def send_email(payload: SendEmailPayload = Body(...)):
-    send_gmail_task.delay(payload.email_to, payload.subject, payload.body_content)
-    return {"message": "Email sent successfully."}

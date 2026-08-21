@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Header, Depends
+from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from .config import settings
@@ -22,6 +23,7 @@ from .common.models.globals import Config, ServerLocation
 from .services.redis_service import get_redis_service
 from .services.celery_service import get_celery_service
 from .services.llm_service import get_llm_service
+from .services.email_service import get_email_service
 from .services.celery_worker import celery_app
 
 # BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +71,15 @@ async def lifespan(app: FastAPI):
     location = f"external ({config.llm_provider.value})" if config.llm_location == ServerLocation.EXTERNAL else "Docker/local"
     print(f"✅ LLM models initialized via {location}")
 
+    # 5b. Email service - no safe zero-config default exists (unlike Ollama/Minio for LLM/storage),
+    # so a fresh install with no provider configured yet must still boot cleanly.
+    try:
+        app.state.email_service = get_email_service(config)
+        print(f"✅ Email service initialized via {config.email_provider.value}")
+    except ValueError as e:
+        app.state.email_service = None
+        print(f"⚠️  Email service not configured yet: {e}")
+
     # 6. Embeddings service (for vector search) - runs locally via FastEmbed, no API key required
     app.state.img_embeddings_model = FastEmbedEmbeddings()
     app.state.text_embeddings_model = FastEmbedEmbeddings()
@@ -99,7 +110,11 @@ counter = 0
 async def welcome():
     return {"message": "Welcome to the FastAPI application!"}
 
-@app.get('/test-email')
-async def test_email():
-    send_welcome_email_task.delay('sukesh@example.com', 'Sukesh')
+class TestEmailPayload(BaseModel):
+    to: str
+    name: str = "there"
+
+@app.post('/test-email')
+async def test_email(payload: TestEmailPayload):
+    send_welcome_email_task.delay(payload.to, payload.name)
     return {"message": "Test email task queued successfully!"}

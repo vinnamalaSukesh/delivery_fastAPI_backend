@@ -16,6 +16,7 @@ async def init_vector_db():
             api_key=settings.vector_db_api_key or None,
             https=settings.vector_db_https,
             prefer_grpc=settings.vector_db_prefer_grpc,
+            timeout=5,
         )
 
         logger.info("🔄 Attempting to connect to Qdrant...")

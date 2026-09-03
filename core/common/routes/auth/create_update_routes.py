@@ -11,7 +11,6 @@ from ....services.jwt import create_access_token, create_refresh_token, getCurre
 from ....services.otp import generate_otp
 from ....services.otp_service import get_otp_service
 from ...schemas.auth import *
-from ....config import settings
 from ....food.models.restaurant import Restaurant
 from ....common.models.staff import StaffRoles, StoreType
 from ....services.staff import is_store_staff
@@ -61,14 +60,14 @@ async def send_otp(payload: OTPRequest, request: Request):
     otp = generate_otp()
     redis_key = f"otp:{phone}"
 
-    redis_client: Redis = request.app.state.redis
-    await redis_client.setex(redis_key, settings.otp_expiration_seconds, otp)
-
     config = await Config.get_instance()
-    otp_service = get_otp_service(config)
-    await otp_service.send_otp(phone, otp, settings.otp_expiration_seconds)
+    redis_client: Redis = request.app.state.redis
+    await redis_client.setex(redis_key, config.otp_expiration_seconds, otp)
 
-    return {"message": "OTP sent successfully", "expires_in": settings.otp_expiration_seconds}
+    otp_service = get_otp_service(config)
+    await otp_service.send_otp(phone, otp, config.otp_expiration_seconds)
+
+    return {"message": "OTP sent successfully", "expires_in": config.otp_expiration_seconds}
 
 @router.post("/verify-otp")
 async def verify_otp(payload: OTPVerify, request: Request):

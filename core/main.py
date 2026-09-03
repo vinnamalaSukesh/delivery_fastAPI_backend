@@ -14,10 +14,6 @@ from langchain_community.embeddings import FastEmbedEmbeddings
 
 # import firebase_admin
 # from firebase_admin import credentials, db, initialize_app
-import time
-import os
-from pathlib import Path
-from .utils import translator
 from typing import Optional
 from .common.models.globals import Config, ServerLocation
 from .services.redis_service import get_redis_service
@@ -42,54 +38,83 @@ def get_lang(accept_language: Optional[str] = Header(None)):
 async def lifespan(app: FastAPI):
     app.state.http_client = httpx.AsyncClient()
 
-    # 1. Initialize DB FIRST so we can query the Config model
+    # 1. Initialize DB FIRST so we can query the Config model - the only required connection,
+    # every other service below is optional and must not block startup if it's unreachable
+    # or unconfigured (e.g. no local Qdrant/Redis running, or an admin panel config that
+    # doesn't validate yet).
     await init_db()
 
-    # 1b. Initialize Qdrant vector DB
-    await init_vector_db()
-    print("✅ Qdrant vector DB initialized")
+    # 1b. Initialize Qdrant vector DB - optional
+    try:
+        await init_vector_db()
+        print("✅ Qdrant vector DB initialized")
+    except Exception as e:
+        print(f"⚠️  Qdrant vector DB not available, skipping: {e}")
 
     # 2. Fetch the latest configuration from the database dynamically
     config = await Config.get_instance()
 
-    # 3. Initialize Redis via the dynamic service (Docker or external cloud)
-    redis_service = get_redis_service(config)
-    app.state.redis = redis_service.create_client()
-    location = "external cloud" if config.redis_location == ServerLocation.EXTERNAL else "Docker/env"
-    print(f"✅ Redis initialized via {location} ({redis_service.get_url()})")
+    # 3. Initialize Redis via the dynamic service (Docker or external cloud) - optional
+    app.state.redis = None
+    try:
+        redis_service = get_redis_service(config)
+        app.state.redis = redis_service.create_client()
+        location = "external cloud" if config.redis_location == ServerLocation.EXTERNAL else "Docker/env"
+        print(f"✅ Redis initialized via {location} ({redis_service.get_url()})")
+    except Exception as e:
+        print(f"⚠️  Redis not available, skipping: {e}")
 
-    # 4. Reconfigure Celery producer to use the correct broker (Docker or external cloud)
-    celery_service = get_celery_service(config)
-    celery_service.apply_to_app(celery_app)
-    location = "external cloud" if config.celery_location == ServerLocation.EXTERNAL else "Docker/env"
-    print(f"✅ Celery broker configured via {location}")
+    # 4. Reconfigure Celery producer to use the correct broker (Docker or external cloud) - optional
+    try:
+        celery_service = get_celery_service(config)
+        celery_service.apply_to_app(celery_app)
+        location = "external cloud" if config.celery_location == ServerLocation.EXTERNAL else "Docker/env"
+        print(f"✅ Celery broker configured via {location}")
+    except Exception as e:
+        print(f"⚠️  Celery broker not available, skipping: {e}")
 
-    # 5. Initialize LLM/vision models via the dynamic service (Docker/local or hosted provider)
-    llm_service = get_llm_service(config)
-    app.state.text_model = llm_service.create_text_model()
-    app.state.image_model = llm_service.create_image_model()
-    location = f"external ({config.llm_provider.value})" if config.llm_location == ServerLocation.EXTERNAL else "Docker/local"
-    print(f"✅ LLM models initialized via {location}")
+    # 5. Initialize LLM/vision models via the dynamic service (Docker/local or hosted provider) - optional
+    app.state.text_model = None
+    app.state.image_model = None
+    try:
+        llm_service = get_llm_service(config)
+        app.state.text_model = llm_service.create_text_model()
+        app.state.image_model = llm_service.create_image_model()
+        location = f"external ({config.llm_provider.value})" if config.llm_location == ServerLocation.EXTERNAL else "Docker/local"
+        print(f"✅ LLM models initialized via {location}")
+    except Exception as e:
+        print(f"⚠️  LLM models not available, skipping: {e}")
 
     # 5b. Email service - no safe zero-config default exists (unlike Ollama/Minio for LLM/storage),
-    # so a fresh install with no provider configured yet must still boot cleanly.
+    # so a fresh install with no provider configured yet must still boot cleanly. Optional.
+    app.state.email_service = None
     try:
         app.state.email_service = get_email_service(config)
         print(f"✅ Email service initialized via {config.email_provider.value}")
-    except ValueError as e:
-        app.state.email_service = None
-        print(f"⚠️  Email service not configured yet: {e}")
+    except Exception as e:
+        print(f"⚠️  Email service not configured yet, skipping: {e}")
 
-    # 6. Embeddings service (for vector search) - runs locally via FastEmbed, no API key required
-    app.state.img_embeddings_model = FastEmbedEmbeddings()
-    app.state.text_embeddings_model = FastEmbedEmbeddings()
-    print("✅ Embeddings models initialized")
+    # 6. Embeddings service (for vector search) - runs locally via FastEmbed, no API key required.
+    # Optional anyway, in case the model download/cache isn't available.
+    app.state.img_embeddings_model = None
+    app.state.text_embeddings_model = None
+    try:
+        app.state.img_embeddings_model = FastEmbedEmbeddings()
+        app.state.text_embeddings_model = FastEmbedEmbeddings()
+        print("✅ Embeddings models initialized")
+    except Exception as e:
+        print(f"⚠️  Embeddings models not available, skipping: {e}")
 
-    await seed_super_admin()
+    try:
+        await seed_super_admin()
+    except Exception as e:
+        print(f"⚠️  Failed to seed super admin: {e}")
+
     try:
         yield
     finally:
-        await app.state.redis.close()
+        if app.state.redis:
+            await app.state.redis.close()
         await app.state.http_client.aclose()
         print("Application shutdown: Redis and HTTP client closed.")
 

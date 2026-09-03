@@ -1,5 +1,5 @@
 from beanie import Document, Link
-from pydantic import Field
+from pydantic import BaseModel, Field
 from enum import Enum
 from typing import Optional, List
 from ...food.models.menu import MenuCategories, SpiceLevel
@@ -34,8 +34,9 @@ class EmailProvider(str, Enum):
 class OTPProvider(str, Enum):
     TWILIO = "twilio"
     MSG91 = "msg91"
-class Config(Document):
-    id: str = Field(default="global_config", alias="_id")
+
+
+class AppSettings(BaseModel):
     app_name: str = "Sattvic foods"
     app_logo: str = ""
     food_delivery_allowed: bool = True
@@ -45,23 +46,13 @@ class Config(Document):
     take_away_allowed: bool = True
     table_booking_allowed: bool = True
     theme: str = "#00796B"
-    payment_gateway: PaymentGateway = PaymentGateway.RAZORPAY
-    razorpay_key_id: Optional[str] = None
-    razorpay_key_secret: Optional[str] = None
-    razorpay_webhook_secret: Optional[str] = None
-    stripe_key_id: Optional[str] = None
-    stripe_key_secret: Optional[str] = None
-    stripe_webhook_secret: Optional[str] = None
-    paypal_key_id: Optional[str] = None
-    paypal_key_secret: Optional[str] = None
-    paypal_webhook_id: Optional[str] = None
 
     support_email: str = ""
     support_phone: str = ""
     whatsapp_number: str = ""
 
     currency: str = "INR"
-    timezone : str = "Asia/Kolkata"
+    timezone: str = "Asia/Kolkata"
 
     enabled_languages: List[str] = ["en", "es", "ar"]
     default_language: str = "en"
@@ -75,7 +66,21 @@ class Config(Document):
     min_order_value: float = 0.0
     max_delivery_distance_km: float = 5
 
-    # Redis and Celery Configuration
+
+class PaymentConfig(BaseModel):
+    payment_gateway: PaymentGateway = PaymentGateway.RAZORPAY
+    razorpay_key_id: Optional[str] = None
+    razorpay_key_secret: Optional[str] = None
+    razorpay_webhook_secret: Optional[str] = None
+    stripe_key_id: Optional[str] = None
+    stripe_key_secret: Optional[str] = None
+    stripe_webhook_secret: Optional[str] = None
+    paypal_key_id: Optional[str] = None
+    paypal_key_secret: Optional[str] = None
+    paypal_webhook_id: Optional[str] = None
+
+
+class RedisConfig(BaseModel):
     redis_location: ServerLocation = ServerLocation.DOCKER
     redis_host: str = "localhost"
     redis_port: int = 6379
@@ -83,12 +88,17 @@ class Config(Document):
     redis_username: Optional[str] = None
     redis_ssl: bool = False
 
+
+class CeleryConfig(BaseModel):
     celery_location: ServerLocation = ServerLocation.DOCKER
     celery_broker_url: Optional[str] = None  # Full broker URL for external (e.g. rediss://:pass@host:6380/0)
 
-    # LLM Configuration - DOCKER uses a local self-hosted OpenAI-compatible endpoint (e.g. Ollama),
-    # no API key needed. EXTERNAL uses a hosted provider - set llm_provider + llm_api_key below,
-    # so the key can be rotated from the admin panel without touching code or .env.
+
+class LLMConfig(BaseModel):
+    """LLM Configuration - DOCKER uses a local self-hosted OpenAI-compatible endpoint (e.g. Ollama),
+    no API key needed. EXTERNAL uses a hosted provider - set llm_provider + llm_api_key below,
+    so the key can be rotated from the admin panel without touching code or .env."""
+
     llm_location: ServerLocation = ServerLocation.DOCKER
     llm_provider: Optional[LLMProvider] = None  # which hosted provider, only used when llm_location is EXTERNAL
     llm_api_key: Optional[str] = None  # provider API key, only used when llm_location is EXTERNAL
@@ -96,20 +106,22 @@ class Config(Document):
     llm_text_model: str = "qwen2.5:7b-instruct"
     llm_image_model: str = "qwen2.5vl:7b"
 
+
+class FileStorageConfig(BaseModel):
     file_storage_location: ServerLocation = ServerLocation.DOCKER
     file_storage_cloud_provider: Optional[CloudProvider] = None  # Which cloud provider to use
-    
+
     # AWS S3 / S3-Compatible (Cloudflare R2, DigitalOcean Spaces, MinIO)
     cloud_provider_api_key: Optional[str] = None  # AWS Access Key ID or equivalent
     cloud_provider_secret_key: Optional[str] = None  # AWS Secret Access Key or equivalent
     cloud_provider_bucket_name: Optional[str] = None  # Bucket/Container name
     cloud_provider_region: Optional[str] = None  # AWS region (e.g., "us-east-1")
     cloud_provider_endpoint_url: Optional[str] = None  # Custom endpoint for S3-compatible services
-    
+
     # Google Cloud Storage
     gcp_service_account_json: Optional[str] = None  # Full JSON content of service account key
     gcp_project_id: Optional[str] = None  # GCP Project ID
-    
+
     # Azure Blob Storage
     azure_account_name: Optional[str] = None  # Azure Storage Account Name
     azure_account_key: Optional[str] = None  # Azure Storage Account Key
@@ -119,8 +131,11 @@ class Config(Document):
     # Cloudinary (cloud_provider_api_key = api_key, cloud_provider_secret_key = api_secret)
     cloudinary_cloud_name: Optional[str] = None  # Cloudinary cloud name
 
-    # Email Configuration - pick a provider and fill in only that provider's fields below,
-    # so credentials can be swapped/rotated from the admin panel without touching code or .env.
+
+class EmailConfig(BaseModel):
+    """Email Configuration - pick a provider and fill in only that provider's fields below,
+    so credentials can be swapped/rotated from the admin panel without touching code or .env."""
+
     email_provider: EmailProvider = EmailProvider.SMTP
     email_from_address: Optional[str] = None
     email_from_name: Optional[str] = None
@@ -140,10 +155,14 @@ class Config(Document):
     ses_secret_key: Optional[str] = None
     ses_region: Optional[str] = None
 
-    # OTP / SMS Configuration - pick a provider and fill in only that provider's fields below,
-    # so credentials can be swapped/rotated from the admin panel without touching code or .env.
+
+class OTPConfig(BaseModel):
+    """OTP / SMS Configuration - pick a provider and fill in only that provider's fields below,
+    so credentials can be swapped/rotated from the admin panel without touching code or .env."""
+
     otp_provider: OTPProvider = OTPProvider.TWILIO
     default_country_code: str = "+91"  # prepended to phone numbers that don't already start with "+"
+    otp_expiration_seconds: int = 300
 
     # Twilio
     twilio_account_sid: Optional[str] = None
@@ -155,6 +174,20 @@ class Config(Document):
     msg91_template_id: Optional[str] = None
     msg91_sender_id: Optional[str] = None
 
+
+class Config(
+    Document,
+    AppSettings,
+    PaymentConfig,
+    RedisConfig,
+    CeleryConfig,
+    LLMConfig,
+    FileStorageConfig,
+    EmailConfig,
+    OTPConfig,
+):
+    id: str = Field(default="global_config", alias="_id")
+
     @classmethod
     async def get_instance(cls) -> "Config":
         config = await cls.get("global_config")
@@ -163,10 +196,10 @@ class Config(Document):
         new_config = cls(id="global_config")
         await new_config.insert()
         return new_config
- 
+
 class Counters(Document):
     id: str = Field(default="global_counters", alias="_id")
-    
+
     user_counter: int = 0
     delivery_partner_counter: int = 0
     order_counter: int = 0
@@ -183,7 +216,7 @@ class Counters(Document):
             doc = cls(id="global_counters")
             await doc.insert()
         return doc
-    
+
 class CatalogType(str, Enum):
     FOOD = "food"
     GROCERY = "grocery"

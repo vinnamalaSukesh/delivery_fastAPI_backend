@@ -5,6 +5,7 @@ from qdrant_client.models import Distance, VectorParams, PointStruct
 from ...food.models.restaurant import Restaurant
 from ...food.models.menu import MenuItem
 from ...services.vectorDB import get_vector_client
+from ...services.embeddings_model import get_text_embeddings_model
 from langchain_core.documents import Document
 
 router = APIRouter(prefix="/embeddings", tags=["Embeddings"])
@@ -101,7 +102,7 @@ async def ensure_collection(client, name: str, vector_size: int):
 @router.get("/create")
 async def create_embeddings(request: Request):
     client = get_vector_client()
-    embeddings_model = request.app.state.text_embeddings_model
+    embeddings_model = get_text_embeddings_model()
 
     restaurants = await Restaurant.find_all().to_list()
     restaurant_id_name_map = {str(r.id): r.name for r in restaurants}
@@ -197,7 +198,7 @@ async def clear_embeddings():
 @router.get("/search/restaurants")
 async def search_restaurants_endpoint(request: Request, query: str, limit: int = 5):
     client = get_vector_client()
-    embeddings_model = request.app.state.text_embeddings_model
+    embeddings_model = get_text_embeddings_model()
     vector = await embeddings_model.aembed_query(query)
     results = await client.query_points(
         collection_name=RESTAURANT_COLLECTION,
@@ -210,7 +211,7 @@ async def search_restaurants_endpoint(request: Request, query: str, limit: int =
 @router.get("/search/menu-items")
 async def search_menu_items_endpoint(request: Request, query: str, limit: int = 5):
     client = get_vector_client()
-    embeddings_model = request.app.state.text_embeddings_model
+    embeddings_model = get_text_embeddings_model()
     vector = await embeddings_model.aembed_query(query)
     results = await client.query_points(
         collection_name=MENU_ITEM_COLLECTION,

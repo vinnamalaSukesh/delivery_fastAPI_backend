@@ -10,8 +10,6 @@ import httpx
 from contextlib import asynccontextmanager
 from .services.seeders import seed_super_admin
 from .services.celery_worker import send_welcome_email_task
-from langchain_community.embeddings import FastEmbedEmbeddings
-
 # import firebase_admin
 # from firebase_admin import credentials, db, initialize_app
 from typing import Optional
@@ -93,17 +91,6 @@ async def lifespan(app: FastAPI):
         print(f"✅ Email service initialized via {config.email_provider.value}")
     except Exception as e:
         print(f"⚠️  Email service not configured yet, skipping: {e}")
-
-    # 6. Embeddings service (for vector search) - runs locally via FastEmbed, no API key required.
-    # Optional anyway, in case the model download/cache isn't available.
-    app.state.img_embeddings_model = None
-    app.state.text_embeddings_model = None
-    try:
-        app.state.img_embeddings_model = FastEmbedEmbeddings()
-        app.state.text_embeddings_model = FastEmbedEmbeddings()
-        print("✅ Embeddings models initialized")
-    except Exception as e:
-        print(f"⚠️  Embeddings models not available, skipping: {e}")
 
     try:
         await seed_super_admin()

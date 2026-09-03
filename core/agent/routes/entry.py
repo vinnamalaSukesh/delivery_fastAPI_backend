@@ -6,6 +6,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from ..state import ChatState, ChatResponse, Coordinates, IntentClassification
 from ..nodes.find import discover_sub_graph
 from ..nodes.track import track_sub_graph
+from ...services.embeddings_model import get_text_embeddings_model
 from langgraph.graph import END, START, StateGraph
 from typing import Optional
 router = APIRouter(prefix="/agent", tags=["Agent"])
@@ -89,7 +90,7 @@ async def chat_with_agent(request: Request, payload: ChatRequest, user = Depends
         "user_id": str(user["id"]) if user else None,
         "llm": request.app.state.text_model,
         "image_model": request.app.state.image_model,
-        "text_embeddings_model": request.app.state.text_embeddings_model,
+        "text_embeddings_model": get_text_embeddings_model(),
         # InjectedState validates against the full ChatState TypedDict, so this must be
         # seeded up front - unlike intent/response (set by classifier_agent before any
         # tool runs), nothing sets "results" until a discovery tool itself does, and that

@@ -156,6 +156,17 @@ class EmailConfig(BaseModel):
     ses_region: Optional[str] = None
 
 
+class FirebaseConfig(BaseModel):
+    """Firebase Admin SDK - used to mint custom auth tokens and to write/clean up
+    Realtime DB nodes for delivery offers + live tracking. Always an external
+    project, no ServerLocation toggle needed."""
+
+    firebase_enabled: bool = False
+    firebase_service_account_json: Optional[str] = None  # Full JSON content of the service account key file
+    firebase_database_url: Optional[str] = None  # e.g. https://<project>-default-rtdb.<region>.firebasedatabase.app/
+    firebase_project_id: Optional[str] = None  # Optional, informational/validation only
+
+
 class OTPConfig(BaseModel):
     """OTP / SMS Configuration - pick a provider and fill in only that provider's fields below,
     so credentials can be swapped/rotated from the admin panel without touching code or .env."""
@@ -185,6 +196,7 @@ class Config(
     FileStorageConfig,
     EmailConfig,
     OTPConfig,
+    FirebaseConfig,
 ):
     id: str = Field(default="global_config", alias="_id")
 

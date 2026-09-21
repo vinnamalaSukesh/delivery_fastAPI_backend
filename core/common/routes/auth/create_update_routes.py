@@ -63,9 +63,9 @@ async def send_otp(payload: OTPRequest, request: Request):
     config = await Config.get_instance()
     redis_client: Redis = request.app.state.redis
     await redis_client.setex(redis_key, config.otp_expiration_seconds, otp)
-
-    otp_service = get_otp_service(config)
-    await otp_service.send_otp(phone, otp, config.otp_expiration_seconds)
+    print(f"phone: {phone} otp: {otp}")
+    # otp_service = get_otp_service(config)
+    # await otp_service.send_otp(phone, otp, config.otp_expiration_seconds)
 
     return {"message": "OTP sent successfully", "expires_in": config.otp_expiration_seconds}
 

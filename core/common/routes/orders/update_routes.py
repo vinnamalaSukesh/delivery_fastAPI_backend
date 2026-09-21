@@ -19,6 +19,8 @@ from ....services.audit import log_admin_action
 from ....services.auth_dependencies import require_role
 from ...schemas.orders import OrderCreate
 from ....services.payments import create_order as create_payment_order, verify_payment
+from ....services.order_status import sync_parent_order_status
+from ....services.celery_worker import process_delivery_assignment_task
 from bson import DBRef
 from beanie import PydanticObjectId
 from datetime import datetime, timezone
@@ -75,49 +77,8 @@ RESTAURANT_ORDER_TRANSITIONS = {
     OrderStatus.READY_FOR_PICKUP: {OrderStatus.DELIVERED},
 }
 
-TERMINAL_NEGATIVE_STATUSES = {
-    OrderStatus.REJECTED, OrderStatus.CANCELLED, OrderStatus.REFUNDED, OrderStatus.FAILED,
-}
-
-# Used to derive the parent Order's overall status from its sub-orders: the
-# least-progressed still-active sub-order status wins.
-ORDER_STATUS_PROGRESSION = [
-    OrderStatus.AWAITING_PAYMENT, OrderStatus.PENDING, OrderStatus.ACCEPTED,
-    OrderStatus.PREPARING, OrderStatus.READY_FOR_PICKUP, OrderStatus.DRIVER_ASSIGNED,
-    OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED,
-]
-
-
 class OrderStatusUpdate(BaseModel):
     status: OrderStatus
-
-
-async def _sync_parent_order_status(order_id: PydanticObjectId):
-    """Recompute the parent Order's status from its RestaurantOrder sub-orders.
-
-    A sub-order that was individually rejected/cancelled shouldn't block the
-    rest of a multi-restaurant cart from progressing, so it's excluded from
-    the aggregate; if every sub-order ends up rejected/cancelled, the whole
-    order is cancelled.
-    """
-    sub_orders = await RestaurantOrder.find(
-        RestaurantOrder.order == DBRef('orders', order_id)
-    ).to_list()
-    if not sub_orders:
-        return
-
-    parent_order = await Order.get(order_id)
-    if not parent_order:
-        return
-
-    active_statuses = [so.status for so in sub_orders if so.status not in TERMINAL_NEGATIVE_STATUSES]
-    if not active_statuses:
-        parent_order.status = OrderStatus.CANCELLED
-    else:
-        parent_order.status = min(active_statuses, key=ORDER_STATUS_PROGRESSION.index)
-
-    parent_order.updated_at = datetime.now(timezone.utc)
-    await parent_order.save()
 
 
 def _matches(a: float, b: float) -> bool:
@@ -662,7 +623,12 @@ async def update_restaurant_order_status(
     restaurant_order.update_status.append(StatusUpdate(status=new_status, timestamp=now))
     await restaurant_order.save()
 
-    await _sync_parent_order_status(restaurant_order.order.ref.id)
+    await sync_parent_order_status(restaurant_order.order.ref.id)
+
+    if new_status == OrderStatus.READY_FOR_PICKUP:
+        parent_order = await Order.get(restaurant_order.order.ref.id)
+        if parent_order and parent_order.order_type == OrderType.DELIVERY:
+            process_delivery_assignment_task.delay(str(restaurant_order.id), round_number=0)
 
     if Role.ADMIN in user['roles']:
         await log_admin_action(

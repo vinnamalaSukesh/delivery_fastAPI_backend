@@ -44,6 +44,11 @@ address_router.include_router(address_get_router)
 address_router.include_router(address_update_router)
 router.include_router(address_router)
 
+from .delivery.routes import router as delivery_ops_router
+delivery_router = APIRouter(prefix='/delivery', tags=['Delivery Partner Operations'])
+delivery_router.include_router(delivery_ops_router)
+router.include_router(delivery_router)
+
 from .global_catalog.routes import router as global_catalog_router
 router.include_router(global_catalog_router)
 

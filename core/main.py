@@ -10,8 +10,10 @@ import httpx
 from contextlib import asynccontextmanager
 from .services.seeders import seed_super_admin
 from .services.celery_worker import send_welcome_email_task
-# import firebase_admin
-# from firebase_admin import credentials, db, initialize_app
+import json
+import logging
+import firebase_admin
+from firebase_admin import credentials as firebase_credentials
 from typing import Optional
 from .common.models.globals import Config, ServerLocation
 from .services.redis_service import get_redis_service
@@ -20,12 +22,7 @@ from .services.llm_service import get_llm_service
 from .services.email_service import get_email_service
 from .services.celery_worker import celery_app
 
-# BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-# key_path = os.path.join(BASE_DIR, "firebase_key.json")
-# cred = credentials.Certificate(key_path)
-# initialize_app(cred, {
-#     'databaseURL': 'https://delivery-220d5-default-rtdb.asia-southeast1.firebasedatabase.app/'
-# })
+logger = logging.getLogger(__name__)
 
 def get_lang(accept_language: Optional[str] = Header(None)):
     if not accept_language:
@@ -91,6 +88,21 @@ async def lifespan(app: FastAPI):
         print(f"✅ Email service initialized via {config.email_provider.value}")
     except Exception as e:
         print(f"⚠️  Email service not configured yet, skipping: {e}")
+
+    # 6. Initialize Firebase Admin SDK - used to mint custom auth tokens and to
+    # write/clean up Realtime DB nodes for delivery offers + live tracking. Optional.
+    app.state.firebase_app = None
+    try:
+        if config.firebase_enabled and config.firebase_service_account_json and config.firebase_database_url:
+            cred = firebase_credentials.Certificate(json.loads(config.firebase_service_account_json))
+            app.state.firebase_app = firebase_admin.initialize_app(
+                cred, {"databaseURL": config.firebase_database_url}, name="delivery"
+            )
+            print("✅ Firebase Admin initialized")
+        else:
+            print("⚠️  Firebase not configured yet, skipping")
+    except Exception as e:
+        print(f"⚠️  Firebase not available, skipping: {e}")
 
     try:
         await seed_super_admin()

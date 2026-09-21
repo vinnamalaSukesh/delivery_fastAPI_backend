@@ -1,8 +1,17 @@
 import os
+import logging
 from celery import Celery
 from datetime import datetime, timedelta, timezone
 import asyncio
 from ..config import settings
+
+logger = logging.getLogger(__name__)
+
+# --- delivery-assignment tuning ---
+OFFER_TIMEOUT_SECONDS = 20
+TOP_N_CANDIDATES = 3
+RADII_KM = (1.0, 2.0, 5.0)
+MAX_ROUNDS = 6  # ~2 minutes of cascading before giving up (logged only, per v1 scope)
 
 def get_redis_url():
     """
@@ -160,6 +169,100 @@ async def run_update_logic():
         if set(current_segments) != set(target_segments):
             user.user_segments = target_segments
             # FIX: You MUST await the save operation
-            await user.save() 
+            await user.save()
 
     return f"Updated segments for {len(users)} users."
+
+
+@celery_app.task(name="core.services.celery_worker.process_delivery_assignment_task")
+def process_delivery_assignment_task(restaurant_order_id: str, round_number: int = 0):
+    asyncio.run(_process_delivery_assignment(restaurant_order_id, round_number))
+
+
+async def _process_delivery_assignment(restaurant_order_id: str, round_number: int):
+    from ..database import init_db
+    from ..common.models.globals import Config
+    from ..common.models.order import RestaurantOrder, OrderStatus
+    from .redis_service import get_redis_service
+    from . import geo_service
+    from . import firebase_service
+    import firebase_admin
+    from beanie import PydanticObjectId
+
+    await init_db()
+    restaurant_order = await RestaurantOrder.get(PydanticObjectId(restaurant_order_id))
+    # Idempotency / race guards: stop if already assigned, cancelled, or no longer awaiting pickup.
+    if not restaurant_order or restaurant_order.delivery_partner is not None:
+        return
+    if restaurant_order.status != OrderStatus.READY_FOR_PICKUP:
+        return
+    if round_number >= MAX_ROUNDS:
+        logger.error(f"No delivery partner found for restaurant_order {restaurant_order_id} after {MAX_ROUNDS} rounds")
+        return
+
+    config = await Config.get_instance()
+    redis = get_redis_service(config).create_client()
+    try:
+        # This task may run in a Celery worker process that never went through
+        # the FastAPI app's lifespan, so the "delivery" Firebase app might not
+        # exist yet here - initialize it from Config on first use per process,
+        # same as the Redis client above and get_email_service() in _send_email.
+        try:
+            firebase_app = firebase_admin.get_app("delivery")
+        except ValueError:
+            firebase_app = None
+            if config.firebase_enabled and config.firebase_service_account_json and config.firebase_database_url:
+                try:
+                    import json as _json
+                    from firebase_admin import credentials as _firebase_credentials
+                    cred = _firebase_credentials.Certificate(_json.loads(config.firebase_service_account_json))
+                    firebase_app = firebase_admin.initialize_app(
+                        cred, {"databaseURL": config.firebase_database_url}, name="delivery"
+                    )
+                except Exception as e:
+                    logger.warning(f"Firebase not available in worker, skipping: {e}")
+
+        restaurant = await restaurant_order.restaurant.fetch()
+        lng, lat = restaurant.location_coordinates.long, restaurant.location_coordinates.lat
+
+        already_offered = await geo_service.get_offered_partners(redis, restaurant_order_id)
+        candidates = await geo_service.get_nearby_online_partners(
+            redis, lng, lat, limit=TOP_N_CANDIDATES, radii_km=RADII_KM, exclude=already_offered,
+        )
+        if not candidates:
+            # Nobody new to offer to right now - try again after the timeout in case
+            # someone comes online / frees up (bounded by MAX_ROUNDS above).
+            process_delivery_assignment_task.apply_async(
+                args=[restaurant_order_id, round_number + 1], countdown=OFFER_TIMEOUT_SECONDS,
+            )
+            return
+
+        drop_location = restaurant_order.delivery_address.location if restaurant_order.delivery_address else None
+        offer_payload_base = {
+            "restaurant_order_id": restaurant_order_id,
+            "restaurant_id": str(restaurant.id),
+            "restaurant_name": restaurant.name,
+            "pickup": {"lat": lat, "lng": lng, "address": restaurant.full_address},
+            "drop": {
+                # location is stored as [lng, lat], matching the GeoJSON convention
+                # used elsewhere in this codebase (restaurant/coupon geo queries).
+                "lng": drop_location[0] if drop_location else None,
+                "lat": drop_location[1] if drop_location else None,
+                "address": restaurant_order.delivery_address.full_address if restaurant_order.delivery_address else None,
+            },
+            "round": round_number,
+        }
+        partner_ids = [c["partner_id"] for c in candidates]
+        for candidate in candidates:
+            payload = {**offer_payload_base, "distance_km": candidate["distance_km"]}
+            if firebase_app:
+                await firebase_service.write_offer(firebase_app, candidate["partner_id"], restaurant_order_id, payload)
+
+        await geo_service.record_offered_partners(
+            redis, restaurant_order_id, partner_ids, ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
+        )
+        process_delivery_assignment_task.apply_async(
+            args=[restaurant_order_id, round_number + 1], countdown=OFFER_TIMEOUT_SECONDS,
+        )
+    finally:
+        await redis.close()

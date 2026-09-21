@@ -14,6 +14,7 @@ from ....common.models.staff import StaffRoles, StoreType
 from ....services.staff import is_store_staff, get_staff_store_ids
 from ...models.auth import Role
 from ....services.auth_dependencies import require_role
+from ....services import firebase_service
 router = APIRouter()
 from bson import DBRef
 
@@ -141,6 +142,22 @@ async def refresh_token(request: Request):
 @router.get('/logout')
 async def logout():
     return {"message": "Logged out"}
+
+
+@router.get("/firebase-token")
+async def get_firebase_token(request: Request, user=Depends(getCurrentUserId)):
+    """Mints a Firebase custom auth token for the current user, so the client
+    app can sign into the Firebase client SDK and read/write only the RTDB
+    paths its uid is allowed to (delivery offers, live tracking)."""
+    if not user:
+        return UnauthorizedError('User not authenticated')
+
+    app = request.app.state.firebase_app
+    if not app:
+        return InternalServerError('Realtime tracking is not configured')
+
+    token = await firebase_service.mint_custom_token(app, str(user['id']), {"roles": user['roles']})
+    return {"firebase_token": token, "uid": str(user['id'])}
 
 class SellerProfileSchema(BaseModel):
     phone: str

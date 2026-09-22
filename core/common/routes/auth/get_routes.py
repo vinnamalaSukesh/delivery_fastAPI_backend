@@ -187,43 +187,6 @@ async def get_customer_profile(user = Depends(getCurrentUserId)):
     del user.roles
     return user
 
-@router.get('/{restaurant_id}/staff')
-async def get_staff(restaurant_id: str, user = Depends(require_role(Role.SELLER, Role.STORE_MANAGER, Role.STAFF, message="You are not authorized to view staff members."))):
-    restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
-    if not restaurant:
-        return NotFoundError('Restaurant not found.')
-    is_authorized = restaurant.owner.ref.id == user['id'] or await is_store_staff(
-        user['id'], restaurant.id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]
-    )
-    if not is_authorized:
-        return UnauthorizedError('You are not authorized to view staff members of this restaurant.')
-
-    assignments = await StaffRoles.find(
-        StaffRoles.store_id == PydanticObjectId(restaurant_id),
-        StaffRoles.store_type == StoreType.RESTAURANT,
-    ).to_list()
-    staff_ids = [PydanticObjectId(a.user.ref.id) for a in assignments]
-    staff_users = await User.find(In(User.id, staff_ids)).to_list()
-    users_by_id = {str(u.id): u for u in staff_users}
-
-    result = []
-    for assignment in assignments:
-        if str(assignment.user.ref.id) == user['id']:
-            continue
-        staff_user = users_by_id.get(str(assignment.user.ref.id))
-        if not staff_user:
-            continue
-        result.append({
-            "staff_role_id": str(assignment.id),
-            "user_id": str(staff_user.id),
-            "name": staff_user.name,
-            "email": staff_user.email,
-            "phone": staff_user.phone,
-            "role": assignment.role,
-        })
-    return result
-
-
 @router.post('/store-manager/login')
 async def store_manager_login(payload: LoginPayload):
     user = await User.find_one(User.email == payload.email)
@@ -259,6 +222,46 @@ async def store_manager_staff(manager = Depends(require_role(*MANAGER_ROLES, mes
         return NotFoundError('No store found for this account')
 
     return {"staff": await _serialize_staff_roster(store_id, store_type)}
+
+
+# Registered after the literal /store-manager/* and /staff/* routes above -
+# this catch-all {restaurant_id} path param would otherwise shadow them
+# (e.g. GET /store-manager/staff matching restaurant_id="store-manager").
+@router.get('/{restaurant_id}/staff')
+async def get_staff(restaurant_id: str, user = Depends(require_role(Role.SELLER, Role.STORE_MANAGER, Role.STAFF, message="You are not authorized to view staff members."))):
+    restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
+    if not restaurant:
+        return NotFoundError('Restaurant not found.')
+    is_authorized = restaurant.owner.ref.id == user['id'] or await is_store_staff(
+        user['id'], restaurant.id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]
+    )
+    if not is_authorized:
+        return UnauthorizedError('You are not authorized to view staff members of this restaurant.')
+
+    assignments = await StaffRoles.find(
+        StaffRoles.store_id == PydanticObjectId(restaurant_id),
+        StaffRoles.store_type == StoreType.RESTAURANT,
+    ).to_list()
+    staff_ids = [PydanticObjectId(a.user.ref.id) for a in assignments]
+    staff_users = await User.find(In(User.id, staff_ids)).to_list()
+    users_by_id = {str(u.id): u for u in staff_users}
+
+    result = []
+    for assignment in assignments:
+        if str(assignment.user.ref.id) == user['id']:
+            continue
+        staff_user = users_by_id.get(str(assignment.user.ref.id))
+        if not staff_user:
+            continue
+        result.append({
+            "staff_role_id": str(assignment.id),
+            "user_id": str(staff_user.id),
+            "name": staff_user.name,
+            "email": staff_user.email,
+            "phone": staff_user.phone,
+            "role": assignment.role,
+        })
+    return result
 
 
 @router.post('/staff/verify')

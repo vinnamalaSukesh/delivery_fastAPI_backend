@@ -135,8 +135,10 @@ async def accept_offer(
         },
         "drop": {
             "address": drop.full_address if drop else None,
-            "lng": drop.location[0] if drop and drop.location else None,
-            "lat": drop.location[1] if drop and drop.location else None,
+            # Address.location is stored as [lat, lng], not GeoJSON - see the
+            # matching note in celery_worker.py's offer payload.
+            "lat": drop.location[0] if drop and drop.location else None,
+            "lng": drop.location[1] if drop and drop.location else None,
         },
         "status": "assigned",
         "location": None,

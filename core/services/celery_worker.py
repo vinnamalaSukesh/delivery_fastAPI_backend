@@ -244,10 +244,10 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
             "restaurant_name": restaurant.name,
             "pickup": {"lat": lat, "lng": lng, "address": restaurant.full_address},
             "drop": {
-                # location is stored as [lng, lat], matching the GeoJSON convention
-                # used elsewhere in this codebase (restaurant/coupon geo queries).
-                "lng": drop_location[0] if drop_location else None,
-                "lat": drop_location[1] if drop_location else None,
+                # Address.location is stored as [lat, lng] (matches how user_web's
+                # checkout form and the delivery-address payload build it) - not GeoJSON.
+                "lat": drop_location[0] if drop_location else None,
+                "lng": drop_location[1] if drop_location else None,
                 "address": restaurant_order.delivery_address.full_address if restaurant_order.delivery_address else None,
             },
             "round": round_number,

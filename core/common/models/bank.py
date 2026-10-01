@@ -1,6 +1,7 @@
 from beanie import Document, Link
 from datetime import datetime
 from enum import Enum
+from typing import Optional
 from .auth import User
 
 class AccountType(str, Enum):
@@ -15,7 +16,7 @@ class BankDetails(Document):
     ifsc_code: str 
     
     account_type: AccountType = AccountType.SAVINGS
-    upi_id: str
+    upi_id: Optional[str] = None
 
     is_verified: bool = False
     verified_at: datetime | None = None

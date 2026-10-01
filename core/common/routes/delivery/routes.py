@@ -30,6 +30,50 @@ async def _get_partner(user_id: PydanticObjectId):
     return await DeliveryPartner.find_one(DeliveryPartner.user == DBRef("users", user_id))
 
 
+@router.get('/active-order')
+async def get_active_order(
+    user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can view their active order.")),
+):
+    """The partner app calls this on every load instead of trusting any
+    locally-persisted state - a cached active order can silently drift from
+    server truth (reassigned, cancelled, reset by an admin), leaving the app
+    stuck showing a delivery that no longer exists."""
+    partner = await _get_partner(user['id'])
+    if not partner:
+        return NotFoundError('Delivery partner profile not found')
+
+    restaurant_order = await RestaurantOrder.find_one(
+        RestaurantOrder.delivery_partner == DBRef("delivery_partners", partner.id),
+        In(RestaurantOrder.status, [OrderStatus.DRIVER_ASSIGNED, OrderStatus.OUT_FOR_DELIVERY]),
+    )
+    if not restaurant_order:
+        return {"active_order": None}
+
+    restaurant = await restaurant_order.restaurant.fetch()
+    drop = restaurant_order.delivery_address
+
+    return {
+        "active_order": {
+            "restaurant_order_id": str(restaurant_order.id),
+            "restaurant_id": str(restaurant.id),
+            "restaurant_name": restaurant.name,
+            "pickup": {
+                "lat": restaurant.location_coordinates.lat,
+                "lng": restaurant.location_coordinates.long,
+                "address": restaurant.full_address,
+            },
+            "drop": {
+                # Address.location is stored as [lat, lng], not GeoJSON - see
+                # the matching note in celery_worker.py's offer payload.
+                "lat": drop.location[0] if drop and drop.location else None,
+                "lng": drop.location[1] if drop and drop.location else None,
+                "address": drop.full_address if drop else None,
+            },
+            "stage": "out_for_delivery" if restaurant_order.status == OrderStatus.OUT_FOR_DELIVERY else "assigned",
+        }
+    }
+
+
 @router.put('/status')
 async def update_partner_status(
     payload: PartnerStatusUpdatePayload,
@@ -146,6 +190,58 @@ async def accept_offer(
     })
 
     return {"message": "Offer accepted", "restaurant_order_id": restaurant_order_id, "status": "driver_assigned"}
+
+
+@router.post('/orders/{restaurant_order_id}/cancel')
+async def cancel_accepted_delivery(
+    restaurant_order_id: str,
+    request: Request,
+    user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can cancel an accepted delivery.")),
+):
+    """Lets a partner back out of an order they already accepted but haven't
+    picked up yet (e.g. stuck in traffic) - reverts to READY_FOR_PICKUP and
+    re-triggers matching, mirroring what reject_offer does pre-acceptance."""
+    partner = await _get_partner(user['id'])
+    if not partner:
+        return NotFoundError('Delivery partner profile not found')
+
+    restaurant_order = await RestaurantOrder.get(restaurant_order_id)
+    if not restaurant_order:
+        return NotFoundError('Order not found')
+    if not restaurant_order.delivery_partner or restaurant_order.delivery_partner.ref.id != partner.id:
+        return UnauthorizedError('This order is not assigned to you')
+    if restaurant_order.status != OrderStatus.DRIVER_ASSIGNED:
+        return ValidationMismatchError(
+            f'Cannot cancel from status "{restaurant_order.status.value}"',
+            'STATUS_TRANSITION_INVALID',
+            {'current_status': restaurant_order.status.value},
+        )
+
+    now = datetime.now(timezone.utc)
+    restaurant_order.status = OrderStatus.READY_FOR_PICKUP
+    restaurant_order.delivery_partner = None
+    restaurant_order.update_status.append(StatusUpdate(status=OrderStatus.READY_FOR_PICKUP, timestamp=now))
+    await restaurant_order.save()
+    await sync_parent_order_status(restaurant_order.order.ref.id)
+
+    redis = request.app.state.redis
+    partner_id = str(user['id'])
+    await geo_service.mark_online(redis, partner_id)
+    await firebase_service.cleanup_tracking_node(request.app.state.firebase_app, restaurant_order_id)
+
+    from ....services.celery_worker import OFFER_TIMEOUT_SECONDS, MAX_ROUNDS, process_delivery_assignment_task
+    # Keep this partner out of the very next offer round - they just backed
+    # out, re-offering them the same order immediately would be pointless.
+    await geo_service.record_offered_partners(
+        redis, restaurant_order_id, [partner_id], ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
+    )
+    process_delivery_assignment_task.delay(restaurant_order_id, round_number=0)
+
+    return {
+        "message": "Delivery cancelled, order returned to the pool",
+        "restaurant_order_id": restaurant_order_id,
+        "status": "ready_for_pickup",
+    }
 
 
 @router.post('/orders/{restaurant_order_id}/reject')

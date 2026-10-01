@@ -182,10 +182,11 @@ def process_delivery_assignment_task(restaurant_order_id: str, round_number: int
 async def _process_delivery_assignment(restaurant_order_id: str, round_number: int):
     from ..database import init_db
     from ..common.models.globals import Config
-    from ..common.models.order import RestaurantOrder, OrderStatus
+    from ..common.models.order import Order, RestaurantOrder, OrderStatus
     from .redis_service import get_redis_service
     from . import geo_service
     from . import firebase_service
+    from . import maps_service
     import firebase_admin
     from beanie import PydanticObjectId
 
@@ -195,9 +196,6 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
     if not restaurant_order or restaurant_order.delivery_partner is not None:
         return
     if restaurant_order.status != OrderStatus.READY_FOR_PICKUP:
-        return
-    if round_number >= MAX_ROUNDS:
-        logger.error(f"No delivery partner found for restaurant_order {restaurant_order_id} after {MAX_ROUNDS} rounds")
         return
 
     config = await Config.get_instance()
@@ -222,6 +220,19 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
                 except Exception as e:
                     logger.warning(f"Firebase not available in worker, skipping: {e}")
 
+        if round_number >= MAX_ROUNDS:
+            logger.error(f"No delivery partner found for restaurant_order {restaurant_order_id} after {MAX_ROUNDS} rounds")
+            # Clean up any offers written in earlier rounds of this cascade
+            # that nobody accepted/rejected in time - otherwise they sit in
+            # Firebase forever and can shadow a partner's next real offer
+            # (delivery_boy_app previously picked an arbitrary entry from
+            # /delivery_offers/{uid} rather than the most recent one).
+            offered = await geo_service.get_offered_partners(redis, restaurant_order_id)
+            if offered and firebase_app:
+                await firebase_service.clear_offers_for_order(firebase_app, offered, restaurant_order_id)
+            await geo_service.clear_offer_tracking(redis, restaurant_order_id)
+            return
+
         restaurant = await restaurant_order.restaurant.fetch()
         lng, lat = restaurant.location_coordinates.long, restaurant.location_coordinates.lat
 
@@ -238,18 +249,50 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
             return
 
         drop_location = restaurant_order.delivery_address.location if restaurant_order.delivery_address else None
+        drop_lat, drop_lng = (drop_location[0], drop_location[1]) if drop_location else (None, None)
+
+        parent_order = await Order.get(restaurant_order.order.ref.id)
+        payout_amount = parent_order.delivery_fee if parent_order else 0.0
+
+        route = None
+        if drop_lat is not None and drop_lng is not None:
+            route = await maps_service.get_route((lat, lng), (drop_lat, drop_lng), config.google_maps_api_key)
+        if route:
+            eta_minutes = round(route.duration_seconds / 60)
+            route_distance_km = round(route.distance_meters / 1000, 2)
+            route_polyline = route.encoded_polyline
+        elif drop_lat is not None and drop_lng is not None:
+            # Compute Routes unavailable (no key configured, or the call failed) -
+            # straight-line distance + a rough average-speed estimate so the offer
+            # still carries a usable distance/ETA instead of blocking on the API.
+            route_distance_km = round(maps_service.haversine_km((lat, lng), (drop_lat, drop_lng)), 2)
+            eta_minutes = round(route_distance_km / maps_service.AVERAGE_DELIVERY_SPEED_KMH * 60)
+            route_polyline = None
+        else:
+            eta_minutes = None
+            route_distance_km = None
+            route_polyline = None
+
         offer_payload_base = {
             "restaurant_order_id": restaurant_order_id,
             "restaurant_id": str(restaurant.id),
             "restaurant_name": restaurant.name,
+            # Lets the client pick the most recently written offer if more than
+            # one ever ends up under /delivery_offers/{uid} at once, instead of
+            # an arbitrary object key.
+            "offered_at": datetime.now(timezone.utc).isoformat(),
             "pickup": {"lat": lat, "lng": lng, "address": restaurant.full_address},
             "drop": {
                 # Address.location is stored as [lat, lng] (matches how user_web's
                 # checkout form and the delivery-address payload build it) - not GeoJSON.
-                "lat": drop_location[0] if drop_location else None,
-                "lng": drop_location[1] if drop_location else None,
+                "lat": drop_lat,
+                "lng": drop_lng,
                 "address": restaurant_order.delivery_address.full_address if restaurant_order.delivery_address else None,
             },
+            "payout_amount": payout_amount,
+            "eta_minutes": eta_minutes,
+            "route_distance_km": route_distance_km,
+            "route_polyline": route_polyline,
             "round": round_number,
         }
         partner_ids = [c["partner_id"] for c in candidates]

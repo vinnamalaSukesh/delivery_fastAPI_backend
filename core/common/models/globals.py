@@ -167,6 +167,29 @@ class FirebaseConfig(BaseModel):
     firebase_project_id: Optional[str] = None  # Optional, informational/validation only
 
 
+class MapsConfig(BaseModel):
+    """Google Maps - buyer-supplied key used for the delivery-partner offer map
+    (Maps JavaScript API, rendered client-side in a WebView) and for computing
+    the pickup->drop route/ETA (Compute Routes API) when an offer is broadcast.
+    A free no-billing "Maps Demo Key" (developers.google.com/maps/demo-key)
+    covers both during development; swapping to a production key later needs
+    no code changes, just a new value here."""
+
+    google_maps_api_key: Optional[str] = None
+
+
+class PayoutConfig(BaseModel):
+    """RazorpayX Payouts - buyer-supplied, separate from the PaymentConfig
+    Razorpay keys above (RazorpayX needs its own current account and API
+    keys, even if the buyer already uses regular Razorpay for collection).
+    Used to pay delivery partners once their KYC/bank details are verified."""
+
+    razorpayx_key_id: Optional[str] = None
+    razorpayx_key_secret: Optional[str] = None
+    razorpayx_account_number: Optional[str] = None  # the RazorpayX current account payouts are drawn from
+    payout_threshold: float = 500.0  # minimum pending amount before a partner is paid
+
+
 class OTPConfig(BaseModel):
     """OTP / SMS Configuration - pick a provider and fill in only that provider's fields below,
     so credentials can be swapped/rotated from the admin panel without touching code or .env."""
@@ -197,6 +220,8 @@ class Config(
     EmailConfig,
     OTPConfig,
     FirebaseConfig,
+    MapsConfig,
+    PayoutConfig,
 ):
     id: str = Field(default="global_config", alias="_id")
 

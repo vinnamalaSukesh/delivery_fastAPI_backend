@@ -11,7 +11,7 @@ from langgraph.prebuilt import ToolNode, tools_condition, InjectedState
 from langgraph.graph import START, END, StateGraph
 from langgraph.types import Command
 
-from ...common.models.order import Order, RestaurantOrder, OrderStatus
+from ...common.models.order import Order, OrderStatus
 from ..state import ChatState
 
 TERMINAL_STATUSES = {
@@ -37,8 +37,8 @@ def _handle_track_order_error(e: Exception) -> str:
 
 
 async def _delivery_partner_summary(delivery_partner) -> dict | None:
-    """delivery_partner comes back resolved via fetch_links=True on the RestaurantOrder
-    query, but its own `user` field is still an unresolved Link - fetch that separately
+    """delivery_partner is resolved by order.fetch_all_links(), but its own `user`
+    field is still an unresolved Link - fetch that separately
     for the name/phone, same reasoning as find.py's two-step id->doc lookups."""
     if not delivery_partner:
         return None
@@ -51,19 +51,18 @@ async def _delivery_partner_summary(delivery_partner) -> dict | None:
     }
 
 
-async def _build_order_card(order: Order, sub_order: RestaurantOrder) -> dict:
+async def _build_order_card(order: Order) -> dict:
     return {
         "type": "order",
         "id": str(order.id),
-        "restaurant_order_id": str(sub_order.id),
-        "restaurant_name": getattr(sub_order.restaurant, "name", None),
-        "status": sub_order.status.value,
-        "status_label": sub_order.status.value.replace("_", " ").capitalize(),
-        "items": [{"name": item.name, "quantity": item.quantity} for item in sub_order.items],
-        "total_price": sub_order.total_price,
-        "delivery_partner": await _delivery_partner_summary(sub_order.delivery_partner),
-        "pickup_time": sub_order.pickup_time.isoformat() if sub_order.pickup_time else None,
-        "delivery_time": sub_order.delivery_time.isoformat() if sub_order.delivery_time else None,
+        "restaurant_name": getattr(order.restaurant, "name", None),
+        "status": order.status.value,
+        "status_label": order.status.value.replace("_", " ").capitalize(),
+        "items": [{"name": item.name, "quantity": item.quantity} for item in order.items],
+        "total_price": order.items_price,
+        "delivery_partner": await _delivery_partner_summary(order.delivery_partner),
+        "pickup_time": order.pickup_time.isoformat() if order.pickup_time else None,
+        "delivery_time": order.delivery_time.isoformat() if order.delivery_time else None,
         "created_at": order.created_at.isoformat(),
     }
 
@@ -116,20 +115,10 @@ async def track_order(
             order = recent_orders[0]
 
     try:
-        sub_orders = await RestaurantOrder.find(
-            RestaurantOrder.order == DBRef("orders", PydanticObjectId(order.id)),
-        ).to_list()
-        print(f"[track_order] order={order.id} has {len(sub_orders)} restaurant sub-order(s)", flush=True)
-        if not sub_orders:
-            return f"Order {order.id} doesn't have any restaurant details yet."
-        # fetch_links=True on the find() itself silently drops every row here - combining a
-        # filter on a Link field (RestaurantOrder.order) with fetch_links's $lookup-based
-        # aggregation pipeline returns zero matches in this beanie version. Fetch links
-        # per-document afterward instead.
-        for sub in sub_orders:
-            await sub.fetch_all_links()
-
-        cards = [await _build_order_card(order, sub) for sub in sub_orders]
+        # Order was loaded without fetch_links (that combines badly with Link filters in
+        # this beanie version), so resolve restaurant / delivery_partner per-document.
+        await order.fetch_all_links()
+        cards = [await _build_order_card(order)]
     except Exception as e:
         print(f"[track_order] failed building order card for order={order.id}: {e}", flush=True)
         return f"Order {order.id} was found, but something went wrong while loading its details. Please try again shortly."

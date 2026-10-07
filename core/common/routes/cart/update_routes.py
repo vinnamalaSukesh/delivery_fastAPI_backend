@@ -11,7 +11,12 @@ from ....services.http import *
 
 router = APIRouter()
 @router.put("/{cart_type}/add")
-async def add_to_cart(cart_type: CartType, item: UpdateToCartItemSchema, user = Depends(getCurrentUserId)):
+async def add_to_cart(
+    cart_type: CartType,
+    item: UpdateToCartItemSchema,
+    replace_cart: bool = False,
+    user = Depends(getCurrentUserId),
+):
     if not user or not user.get("id"):
         return UnauthorizedError("Authentication required")
 
@@ -27,7 +32,19 @@ async def add_to_cart(cart_type: CartType, item: UpdateToCartItemSchema, user = 
     
     if not menu_item:
         return NotFoundError("Item not found")
-    
+
+    # One cart = one restaurant (an order has a single pickup point, delivery fee and
+    # payout). Adding from another restaurant needs the client to confirm replacing
+    # the cart, same as Swiggy's "Replace cart items?" prompt.
+    if cart.items and any(ci.store.ref.id != restaurant.id for ci in cart.items):
+        if not replace_cart:
+            return ValidationMismatchError(
+                "Your cart has items from another restaurant. Clear it to add items from this one.",
+                "CART_RESTAURANT_MISMATCH",
+                {"current_restaurant": str(cart.items[0].store.ref.id), "requested_restaurant": str(restaurant.id)},
+            )
+        cart.items = []
+
     addon_groups = []
     for addon_group in item.addons:
         addons = []

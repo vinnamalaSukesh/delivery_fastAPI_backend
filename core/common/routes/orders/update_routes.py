@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Body
 from typing import Optional
 from pydantic import BaseModel
 from core.common.models.address import Address as AddressDoc
-from ...models.order import Order, OrderStatus, PaymentStatus, RestaurantOrder, OrderItem, OrderType, StatusUpdate
+from ...models.order import Order, OrderStatus, PaymentStatus, OrderItem, OrderType, StatusUpdate
 from ...models.globals import Config, PaymentGateway
 from ...models.coupons import (
     Wallet, Coupon, DiscountType, Transaction, TransactionType,
@@ -19,7 +19,6 @@ from ....services.audit import log_admin_action
 from ....services.auth_dependencies import require_role
 from ...schemas.orders import OrderCreate
 from ....services.payments import create_order as create_payment_order, verify_payment
-from ....services.order_status import sync_parent_order_status
 from ....services.celery_worker import process_delivery_assignment_task
 from bson import DBRef
 from beanie import PydanticObjectId
@@ -42,14 +41,6 @@ async def mark_order_paid(order: Order, order_id: str, transaction_id: str):
     order.updated_at = datetime.now(timezone.utc)
     await order.save()
 
-    restaurant_orders = await RestaurantOrder.find(
-        RestaurantOrder.order == DBRef('orders', PydanticObjectId(order_id))
-    ).to_list()
-
-    for restaurant_order in restaurant_orders:
-        restaurant_order.status = OrderStatus.PENDING
-        await restaurant_order.save()
-
     # Send payment confirmation email in the background
     try:
         user_doc = await order.user.fetch()
@@ -66,10 +57,10 @@ async def mark_order_paid(order: Order, order_id: str, transaction_id: str):
         logger.error(f"Failed to queue payment confirmation email: {str(e)}")
 
 
-# Status changes a restaurant/seller can make directly on their sub-order.
+# Status changes a restaurant/seller can make directly on an order.
 # Driver assignment / out-for-delivery / final delivery for delivery orders are
 # owned by the delivery-partner flow, not the restaurant.
-RESTAURANT_ORDER_TRANSITIONS = {
+ORDER_TRANSITIONS = {
     OrderStatus.PENDING: {OrderStatus.ACCEPTED, OrderStatus.REJECTED},
     OrderStatus.ACCEPTED: {OrderStatus.PREPARING, OrderStatus.CANCELLED},
     OrderStatus.PREPARING: {OrderStatus.READY_FOR_PICKUP, OrderStatus.CANCELLED},
@@ -263,6 +254,15 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
             'metadata': {},
         })
 
+    # One order = one restaurant (same rule as Swiggy/Zomato): delivery fee, ETA and
+    # payout are all computed for a single pickup point.
+    if len(items_restaurant_map) > 1:
+        return ValidationMismatchError(
+            'Your cart has items from more than one restaurant. Please order from one restaurant at a time.',
+            'MULTIPLE_RESTAURANTS',
+            {'restaurants': [str(rid) for rid in items_restaurant_map]},
+        )
+
     server_items_price = round(server_items_price, 2)
     if not _matches(order.items_price, server_items_price):
         return ValidationMismatchError(
@@ -336,8 +336,39 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
     is_cod = order.payment_method.lower() == 'cod' or order.payment_method.lower() == 'cash'
     order_status = OrderStatus.PENDING if is_cod else OrderStatus.AWAITING_PAYMENT
 
-    parent_order = Order(
+    # Exactly one restaurant here (MULTIPLE_RESTAURANTS is rejected above).
+    restaurant_id, cart_lines = next(iter(items_restaurant_map.items()))
+    restaurant = await Restaurant.get(restaurant_id)
+    if not restaurant:
+        return NotFoundError(f'Restaurant with id {restaurant_id} not found')
+
+    order_items = [
+        OrderItem(
+            item=line['item'],
+            name=line['name'],
+            variant=line['variant'],
+            price=line['price'],
+            quantity=line['quantity'],
+            addons=line['addons'],
+            metadata=line['metadata'],
+        )
+        for line in cart_lines
+    ]
+
+    new_order = Order(
         user = DBRef('users', PydanticObjectId(user['id'])),
+        restaurant = DBRef('restaurants', restaurant_id),
+        items = order_items,
+        delivery_address = {
+            "full_address": address_doc.full_address,
+            "landmark": address_doc.landmark,
+            "city": address_doc.city,
+            "state": address_doc.state,
+            "pincode": address_doc.pincode,
+            "location": address_doc.location,
+        } if address_doc else None,
+        pickup_time = order.pickup_time if order.order_type == OrderType.TAKE_AWAY else None,
+        otp = str(random.randint(1000, 9999)),
         items_price = server_items_price,
         tax_fee = order.tax_fee,
         delivery_fee = order.delivery_fee,
@@ -357,59 +388,12 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         created_at = datetime.now(timezone.utc),
         updated_at = datetime.now(timezone.utc),
     )
-    await parent_order.insert()
-
-    try:
-        for restaurant_id, items in items_restaurant_map.items():
-            restaurant = await Restaurant.get(restaurant_id)
-            if not restaurant:
-                await parent_order.delete()
-                return NotFoundError(f'Restaurant with id {restaurant_id} not found')
-
-            order_items = []
-            restaurant_total = 0.0
-            
-            for item_data in items:
-                line_price = item_data['price'] + item_data['addon_unit_total']
-                restaurant_total += line_price * item_data['quantity']
-
-                order_items.append(OrderItem(
-                    item=item_data['item'],
-                    name=item_data['name'],
-                    variant=item_data['variant'],
-                    price=item_data['price'],
-                    quantity=item_data['quantity'],
-                    addons=item_data['addons'],
-                    metadata=item_data['metadata']
-                ))
-
-            restaurant_order = RestaurantOrder(
-                restaurant = DBRef('restaurants', restaurant_id),
-                order = DBRef('orders', parent_order.id),
-                status = order_status,
-                items = order_items,
-                total_price = restaurant_total,
-                delivery_address = {
-                    "full_address": address_doc.full_address,
-                    "landmark": address_doc.landmark,
-                    "city": address_doc.city,
-                    "state": address_doc.state,
-                    "pincode": address_doc.pincode,
-                    "location": address_doc.location,
-                } if address_doc else None,
-                pickup_time = order.pickup_time if order.order_type == OrderType.TAKE_AWAY else None,
-                otp = str(random.randint(1000, 9999)),
-                created_at = datetime.now(timezone.utc),
-            )
-            await restaurant_order.insert()
-    except Exception as e:
-        await parent_order.delete()
-        raise e
+    await new_order.insert()
 
     # Reserve wallet + coupon at placement time (for online orders too), so the
     # balance can't be spent elsewhere while the payment gateway is open.
     # Abandoned awaiting-payment orders are cancelled+refunded later by a cron job.
-    await _apply_wallet_and_coupon(parent_order, user['id'])
+    await _apply_wallet_and_coupon(new_order, user['id'])
 
     # If payment method is not COD, create payment order
     if not is_cod:
@@ -420,17 +404,17 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
             # PayPal doesn't support INR (our default store currency) for
             # checkout, so route PayPal orders through USD instead. This is a
             # testing-only stand-in, not a real FX conversion.
-            payment_currency = 'USD' if gateway == PaymentGateway.PAYPAL else parent_order.currency
+            payment_currency = 'USD' if gateway == PaymentGateway.PAYPAL else new_order.currency
 
             payment_order = await create_payment_order(
-                amount=int(parent_order.final_price),
+                amount=int(new_order.final_price),
                 currency=payment_currency,
-                receipt=str(parent_order.id)
+                receipt=str(new_order.id)
             )
 
             base_response = {
                 'message': 'Order created successfully. Please complete the payment.',
-                'order_id': str(parent_order.id),
+                'order_id': str(new_order.id),
                 'payment_required': True,
                 'gateway': gateway.value,
             }
@@ -448,7 +432,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
                 base_response.update({
                     'client_id': global_config.paypal_key_id,
                     'paypal_order_id': payment_order['id'],
-                    'amount': parent_order.final_price,
+                    'amount': new_order.final_price,
                     'currency': payment_currency,
                 })
             else:  # RAZORPAY
@@ -463,13 +447,13 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
             return base_response
         except Exception as e:
             # If payment order creation fails, delete the order
-            await parent_order.delete()
+            await new_order.delete()
             logger.error(f'Failed to create payment order: {e}')
             return InternalServerError(f'Failed to create payment order: {str(e)}')
     
     return {
         'message': 'Order created successfully',
-        'order_id': str(parent_order.id),
+        'order_id': str(new_order.id),
         'payment_required': False
     }
 
@@ -569,25 +553,25 @@ async def verify_order_payment(
         logger.error(f"Error verifying payment: {str(e)}")
         return InternalServerError(f'Payment verification failed: {str(e)}')
 
-@router.put('/restaurant-order/{restaurant_order_id}/status')
-async def update_restaurant_order_status(
-    restaurant_order_id: str,
+@router.put('/{order_id}/status')
+async def update_order_status(
+    order_id: str,
     payload: OrderStatusUpdate = Body(...),
     user: User = Depends(require_role(
         Role.SELLER, Role.STORE_MANAGER, Role.STAFF, Role.ADMIN,
         message="You are not authorized to update order status.",
     )),
 ):
-    """Restaurant/seller staff move a sub-order through its fulfillment states
+    """Restaurant/seller staff move an order through its fulfillment states
     (accept, reject, preparing, ready_for_pickup, cancel; take-away orders can
     also be marked delivered directly once ready). Delivery-partner-owned
     states (driver_assigned, out_for_delivery) are out of scope here.
     """
-    restaurant_order = await RestaurantOrder.get(PydanticObjectId(restaurant_order_id))
-    if not restaurant_order:
-        return NotFoundError(f'Order with id {restaurant_order_id} not found')
+    order = await Order.get(PydanticObjectId(order_id))
+    if not order:
+        return NotFoundError(f'Order with id {order_id} not found')
 
-    restaurant = await Restaurant.get(restaurant_order.restaurant.ref.id)
+    restaurant = await Restaurant.get(order.restaurant.ref.id)
     if not restaurant:
         return NotFoundError('Restaurant not found for this order')
 
@@ -597,47 +581,43 @@ async def update_restaurant_order_status(
     if not is_authorized:
         return UnauthorizedError('You are not authorized to update orders for this restaurant.')
 
-    current_status = restaurant_order.status
+    current_status = order.status
     new_status = payload.status
 
     if new_status == OrderStatus.DELIVERED and current_status == OrderStatus.READY_FOR_PICKUP:
-        parent_order = await Order.get(restaurant_order.order.ref.id)
-        if not parent_order or parent_order.order_type != OrderType.TAKE_AWAY:
+        if order.order_type != OrderType.TAKE_AWAY:
             return ValidationMismatchError(
                 'Only take-away orders can be marked delivered directly by the restaurant.',
                 'STATUS_TRANSITION_INVALID',
                 {'current_status': current_status.value, 'requested_status': new_status.value},
             )
-    elif new_status not in RESTAURANT_ORDER_TRANSITIONS.get(current_status, set()):
+    elif new_status not in ORDER_TRANSITIONS.get(current_status, set()):
         return ValidationMismatchError(
             f'Cannot move order from "{current_status.value}" to "{new_status.value}".',
             'STATUS_TRANSITION_INVALID',
             {
                 'current_status': current_status.value,
-                'allowed_next': [s.value for s in RESTAURANT_ORDER_TRANSITIONS.get(current_status, set())],
+                'allowed_next': [s.value for s in ORDER_TRANSITIONS.get(current_status, set())],
             },
         )
 
     now = datetime.now(timezone.utc)
-    restaurant_order.status = new_status
-    restaurant_order.update_status.append(StatusUpdate(status=new_status, timestamp=now))
-    await restaurant_order.save()
+    order.status = new_status
+    order.updated_at = now
+    order.update_status.append(StatusUpdate(status=new_status, timestamp=now))
+    await order.save()
 
-    await sync_parent_order_status(restaurant_order.order.ref.id)
-
-    if new_status == OrderStatus.READY_FOR_PICKUP:
-        parent_order = await Order.get(restaurant_order.order.ref.id)
-        if parent_order and parent_order.order_type == OrderType.DELIVERY:
-            process_delivery_assignment_task.delay(str(restaurant_order.id), round_number=0)
+    if new_status == OrderStatus.READY_FOR_PICKUP and order.order_type == OrderType.DELIVERY:
+        process_delivery_assignment_task.delay(str(order.id), round_number=0)
 
     if Role.ADMIN in user['roles']:
         await log_admin_action(
-            user, action="order.status.override", entity_type="restaurant_order", entity_id=restaurant_order.id,
+            user, action="order.status.override", entity_type="order", entity_id=order.id,
             description=f"Overrode order status from {current_status} to {new_status}"
         )
 
     return {
         'message': 'Order status updated successfully',
-        'restaurant_order_id': str(restaurant_order.id),
+        'order_id': str(order.id),
         'status': new_status.value,
     }

@@ -7,7 +7,7 @@ router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 @router.get('/order/{order_id}')
 async def get_review_for_order(order_id: str, user: dict = Depends(getCurrentUserId)):
-    review = await Review.find_one(Review.order == DBRef("restaurant_orders", PydanticObjectId(order_id)))
+    review = await Review.find_one(Review.order == DBRef("orders", PydanticObjectId(order_id)))
     return review
 
 @router.get('/restaurant/{restaurant_id}')

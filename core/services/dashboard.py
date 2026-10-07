@@ -19,7 +19,7 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel, Field
 
 from ..common.models.globals import Config
-from ..common.models.order import OrderStatus, RestaurantOrder
+from ..common.models.order import OrderStatus, Order
 from ..common.models.auth import Region
 from ..food.models.restaurant import Restaurant
 
@@ -116,18 +116,20 @@ async def build_order_analytics(restaurant_ids: Optional[List[PydanticObjectId]]
     tz = await app_timezone()
     now, start, prev_start = _date_range(days)
     scope = _scope_match(restaurant_ids)
-    collection = RestaurantOrder.get_pymongo_collection()
+    collection = Order.get_pymongo_collection()
 
+    # Restaurant revenue is the food total (items_price), not total_price, which
+    # also includes tax / delivery / platform fees.
     current_pipeline = [
         {"$match": {**scope, "created_at": {"$gte": start}}},
         {"$facet": {
-            "by_status": [{"$group": {"_id": "$status", "count": {"$sum": 1}, "revenue": {"$sum": "$total_price"}}}],
+            "by_status": [{"$group": {"_id": "$status", "count": {"$sum": 1}, "revenue": {"$sum": "$items_price"}}}],
             "daily": [
                 {"$match": {"status": {"$nin": NOT_PLACED}}},
                 {"$group": {
                     "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at", "timezone": tz}},
                     "orders": {"$sum": 1},
-                    "revenue": {"$sum": {"$cond": [{"$eq": ["$status", DELIVERED]}, "$total_price", 0]}},
+                    "revenue": {"$sum": {"$cond": [{"$eq": ["$status", DELIVERED]}, "$items_price", 0]}},
                 }},
             ],
             "by_restaurant": [
@@ -136,7 +138,7 @@ async def build_order_analytics(restaurant_ids: Optional[List[PydanticObjectId]]
                     "_id": "$restaurant.$id",
                     "orders": {"$sum": 1},
                     "delivered": {"$sum": {"$cond": [{"$eq": ["$status", DELIVERED]}, 1, 0]}},
-                    "revenue": {"$sum": {"$cond": [{"$eq": ["$status", DELIVERED]}, "$total_price", 0]}},
+                    "revenue": {"$sum": {"$cond": [{"$eq": ["$status", DELIVERED]}, "$items_price", 0]}},
                 }},
                 {"$sort": {"revenue": -1}},
                 {"$limit": 1000},
@@ -160,7 +162,7 @@ async def build_order_analytics(restaurant_ids: Optional[List[PydanticObjectId]]
                 {"$match": {"status": {"$nin": NOT_PLACED}}},
                 {"$sort": {"created_at": -1}},
                 {"$limit": 8},
-                {"$project": {"status": 1, "total_price": 1, "created_at": 1, "restaurant": "$restaurant.$id", "item_count": {"$size": {"$ifNull": ["$items", []]}}}},
+                {"$project": {"status": 1, "total_price": "$items_price", "created_at": 1, "restaurant": "$restaurant.$id", "item_count": {"$size": {"$ifNull": ["$items", []]}}}},
             ],
             "partners": [
                 {"$match": {"status": DELIVERED, "delivery_partner": {"$ne": None}}},
@@ -172,7 +174,7 @@ async def build_order_analytics(restaurant_ids: Optional[List[PydanticObjectId]]
     ]
     previous_pipeline = [
         {"$match": {**scope, "created_at": {"$gte": prev_start, "$lt": start}}},
-        {"$group": {"_id": "$status", "count": {"$sum": 1}, "revenue": {"$sum": "$total_price"}}},
+        {"$group": {"_id": "$status", "count": {"$sum": 1}, "revenue": {"$sum": "$items_price"}}},
     ]
     live_pipeline = [
         {"$match": {**scope, "status": {"$in": ACTIVE}}},

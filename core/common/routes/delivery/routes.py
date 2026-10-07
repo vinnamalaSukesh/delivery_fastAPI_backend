@@ -18,9 +18,8 @@ from pymongo import ReturnDocument
 from ....services.auth_dependencies import require_role
 from ....services.http import *
 from ....services import geo_service, firebase_service
-from ....services.order_status import sync_parent_order_status
 from ...models.auth import DeliveryPartner, Role
-from ...models.order import Order, OrderStatus, RestaurantOrder, StatusUpdate
+from ...models.order import Order, OrderStatus, StatusUpdate
 from ...schemas.delivery import DeliveredConfirmPayload, LocationPingPayload, PartnerStatusUpdatePayload
 
 router = APIRouter()
@@ -42,19 +41,19 @@ async def get_active_order(
     if not partner:
         return NotFoundError('Delivery partner profile not found')
 
-    restaurant_order = await RestaurantOrder.find_one(
-        RestaurantOrder.delivery_partner == DBRef("delivery_partners", partner.id),
-        In(RestaurantOrder.status, [OrderStatus.DRIVER_ASSIGNED, OrderStatus.OUT_FOR_DELIVERY]),
+    order = await Order.find_one(
+        Order.delivery_partner == DBRef("delivery_partners", partner.id),
+        In(Order.status, [OrderStatus.DRIVER_ASSIGNED, OrderStatus.OUT_FOR_DELIVERY]),
     )
-    if not restaurant_order:
+    if not order:
         return {"active_order": None}
 
-    restaurant = await restaurant_order.restaurant.fetch()
-    drop = restaurant_order.delivery_address
+    restaurant = await order.restaurant.fetch()
+    drop = order.delivery_address
 
     return {
         "active_order": {
-            "restaurant_order_id": str(restaurant_order.id),
+            "order_id": str(order.id),
             "restaurant_id": str(restaurant.id),
             "restaurant_name": restaurant.name,
             "pickup": {
@@ -69,7 +68,7 @@ async def get_active_order(
                 "lng": drop.location[1] if drop and drop.location else None,
                 "address": drop.full_address if drop else None,
             },
-            "stage": "out_for_delivery" if restaurant_order.status == OrderStatus.OUT_FOR_DELIVERY else "assigned",
+            "stage": "out_for_delivery" if order.status == OrderStatus.OUT_FOR_DELIVERY else "assigned",
         }
     }
 
@@ -88,9 +87,9 @@ async def update_partner_status(
     partner_id = str(user['id'])
 
     if payload.status == "online":
-        active = await RestaurantOrder.find_one(
-            RestaurantOrder.delivery_partner == DBRef("delivery_partners", partner.id),
-            In(RestaurantOrder.status, [OrderStatus.DRIVER_ASSIGNED, OrderStatus.OUT_FOR_DELIVERY]),
+        active = await Order.find_one(
+            Order.delivery_partner == DBRef("delivery_partners", partner.id),
+            In(Order.status, [OrderStatus.DRIVER_ASSIGNED, OrderStatus.OUT_FOR_DELIVERY]),
         )
         if active:
             return ConflictError('Cannot go online while on an active delivery')
@@ -122,9 +121,9 @@ async def ping_location(
     return {"message": "Location updated", "partner_id": partner_id}
 
 
-@router.post('/orders/{restaurant_order_id}/accept')
+@router.post('/orders/{order_id}/accept')
 async def accept_offer(
-    restaurant_order_id: str,
+    order_id: str,
     request: Request,
     user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can accept offers.")),
 ):
@@ -133,10 +132,10 @@ async def accept_offer(
         return NotFoundError('Delivery partner profile not found')
 
     now = datetime.now(timezone.utc)
-    collection = RestaurantOrder.get_pymongo_collection()
+    collection = Order.get_pymongo_collection()
     updated = await collection.find_one_and_update(
         {
-            "_id": ObjectId(restaurant_order_id),
+            "_id": ObjectId(order_id),
             "delivery_partner": None,
             "status": OrderStatus.READY_FOR_PICKUP.value,
         },
@@ -152,26 +151,24 @@ async def accept_offer(
     if updated is None:
         return ConflictError('This order has already been assigned to another partner')
 
-    restaurant_order = await RestaurantOrder.get(restaurant_order_id)
-    await sync_parent_order_status(restaurant_order.order.ref.id)
+    order = await Order.get(order_id)
 
     redis = request.app.state.redis
     partner_id = str(user['id'])
     await geo_service.mark_busy(redis, partner_id)
 
-    offered = await geo_service.get_offered_partners(redis, restaurant_order_id)
+    offered = await geo_service.get_offered_partners(redis, order_id)
     app = request.app.state.firebase_app
-    await firebase_service.clear_offers_for_order(app, offered, restaurant_order_id)
-    await geo_service.clear_offer_tracking(redis, restaurant_order_id)
+    await firebase_service.clear_offers_for_order(app, offered, order_id)
+    await geo_service.clear_offer_tracking(redis, order_id)
 
-    restaurant = await restaurant_order.restaurant.fetch()
-    parent_order = await Order.get(restaurant_order.order.ref.id)
-    drop = restaurant_order.delivery_address
+    restaurant = await order.restaurant.fetch()
+    drop = order.delivery_address
 
-    await firebase_service.init_tracking_node(app, restaurant_order_id, {
-        "restaurant_order_id": restaurant_order_id,
+    await firebase_service.init_tracking_node(app, order_id, {
+        "order_id": order_id,
         "delivery_partner_id": partner_id,
-        "customer_id": str(parent_order.user.ref.id) if parent_order else None,
+        "customer_id": str(order.user.ref.id),
         "restaurant": {
             "name": restaurant.name,
             "lat": restaurant.location_coordinates.lat,
@@ -189,12 +186,12 @@ async def accept_offer(
         "assigned_at": now.isoformat(),
     })
 
-    return {"message": "Offer accepted", "restaurant_order_id": restaurant_order_id, "status": "driver_assigned"}
+    return {"message": "Offer accepted", "order_id": order_id, "status": "driver_assigned"}
 
 
-@router.post('/orders/{restaurant_order_id}/cancel')
+@router.post('/orders/{order_id}/cancel')
 async def cancel_accepted_delivery(
-    restaurant_order_id: str,
+    order_id: str,
     request: Request,
     user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can cancel an accepted delivery.")),
 ):
@@ -205,48 +202,48 @@ async def cancel_accepted_delivery(
     if not partner:
         return NotFoundError('Delivery partner profile not found')
 
-    restaurant_order = await RestaurantOrder.get(restaurant_order_id)
-    if not restaurant_order:
+    order = await Order.get(order_id)
+    if not order:
         return NotFoundError('Order not found')
-    if not restaurant_order.delivery_partner or restaurant_order.delivery_partner.ref.id != partner.id:
+    if not order.delivery_partner or order.delivery_partner.ref.id != partner.id:
         return UnauthorizedError('This order is not assigned to you')
-    if restaurant_order.status != OrderStatus.DRIVER_ASSIGNED:
+    if order.status != OrderStatus.DRIVER_ASSIGNED:
         return ValidationMismatchError(
-            f'Cannot cancel from status "{restaurant_order.status.value}"',
+            f'Cannot cancel from status "{order.status.value}"',
             'STATUS_TRANSITION_INVALID',
-            {'current_status': restaurant_order.status.value},
+            {'current_status': order.status.value},
         )
 
     now = datetime.now(timezone.utc)
-    restaurant_order.status = OrderStatus.READY_FOR_PICKUP
-    restaurant_order.delivery_partner = None
-    restaurant_order.update_status.append(StatusUpdate(status=OrderStatus.READY_FOR_PICKUP, timestamp=now))
-    await restaurant_order.save()
-    await sync_parent_order_status(restaurant_order.order.ref.id)
+    order.status = OrderStatus.READY_FOR_PICKUP
+    order.delivery_partner = None
+    order.updated_at = now
+    order.update_status.append(StatusUpdate(status=OrderStatus.READY_FOR_PICKUP, timestamp=now))
+    await order.save()
 
     redis = request.app.state.redis
     partner_id = str(user['id'])
     await geo_service.mark_online(redis, partner_id)
-    await firebase_service.cleanup_tracking_node(request.app.state.firebase_app, restaurant_order_id)
+    await firebase_service.cleanup_tracking_node(request.app.state.firebase_app, order_id)
 
     from ....services.celery_worker import OFFER_TIMEOUT_SECONDS, MAX_ROUNDS, process_delivery_assignment_task
     # Keep this partner out of the very next offer round - they just backed
     # out, re-offering them the same order immediately would be pointless.
     await geo_service.record_offered_partners(
-        redis, restaurant_order_id, [partner_id], ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
+        redis, order_id, [partner_id], ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
     )
-    process_delivery_assignment_task.delay(restaurant_order_id, round_number=0)
+    process_delivery_assignment_task.delay(order_id, round_number=0)
 
     return {
         "message": "Delivery cancelled, order returned to the pool",
-        "restaurant_order_id": restaurant_order_id,
+        "order_id": order_id,
         "status": "ready_for_pickup",
     }
 
 
-@router.post('/orders/{restaurant_order_id}/reject')
+@router.post('/orders/{order_id}/reject')
 async def reject_offer(
-    restaurant_order_id: str,
+    order_id: str,
     request: Request,
     user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can reject offers.")),
 ):
@@ -257,22 +254,22 @@ async def reject_offer(
     redis = request.app.state.redis
     partner_id = str(user['id'])
 
-    await geo_service.remove_offered_partner(redis, restaurant_order_id, partner_id)
-    await firebase_service.clear_offer(request.app.state.firebase_app, partner_id, restaurant_order_id)
+    await geo_service.remove_offered_partner(redis, order_id, partner_id)
+    await firebase_service.clear_offer(request.app.state.firebase_app, partner_id, order_id)
 
-    remaining = await geo_service.get_offered_partners(redis, restaurant_order_id)
+    remaining = await geo_service.get_offered_partners(redis, order_id)
     if not remaining:
-        restaurant_order = await RestaurantOrder.get(restaurant_order_id)
-        if restaurant_order and restaurant_order.delivery_partner is None and restaurant_order.status == OrderStatus.READY_FOR_PICKUP:
+        order = await Order.get(order_id)
+        if order and order.delivery_partner is None and order.status == OrderStatus.READY_FOR_PICKUP:
             from ....services.celery_worker import process_delivery_assignment_task
-            process_delivery_assignment_task.delay(restaurant_order_id, round_number=1)
+            process_delivery_assignment_task.delay(order_id, round_number=1)
 
     return {"message": "Offer declined"}
 
 
-@router.put('/orders/{restaurant_order_id}/picked-up')
+@router.put('/orders/{order_id}/picked-up')
 async def mark_picked_up(
-    restaurant_order_id: str,
+    order_id: str,
     request: Request,
     user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can update pickup status.")),
 ):
@@ -280,32 +277,32 @@ async def mark_picked_up(
     if not partner:
         return NotFoundError('Delivery partner profile not found')
 
-    restaurant_order = await RestaurantOrder.get(restaurant_order_id)
-    if not restaurant_order:
+    order = await Order.get(order_id)
+    if not order:
         return NotFoundError('Order not found')
-    if not restaurant_order.delivery_partner or restaurant_order.delivery_partner.ref.id != partner.id:
+    if not order.delivery_partner or order.delivery_partner.ref.id != partner.id:
         return UnauthorizedError('This order is not assigned to you')
-    if restaurant_order.status != OrderStatus.DRIVER_ASSIGNED:
+    if order.status != OrderStatus.DRIVER_ASSIGNED:
         return ValidationMismatchError(
-            f'Cannot mark picked up from status "{restaurant_order.status.value}"',
+            f'Cannot mark picked up from status "{order.status.value}"',
             'STATUS_TRANSITION_INVALID',
-            {'current_status': restaurant_order.status.value},
+            {'current_status': order.status.value},
         )
 
     now = datetime.now(timezone.utc)
-    restaurant_order.status = OrderStatus.OUT_FOR_DELIVERY
-    restaurant_order.update_status.append(StatusUpdate(status=OrderStatus.OUT_FOR_DELIVERY, timestamp=now))
-    await restaurant_order.save()
-    await sync_parent_order_status(restaurant_order.order.ref.id)
+    order.status = OrderStatus.OUT_FOR_DELIVERY
+    order.updated_at = now
+    order.update_status.append(StatusUpdate(status=OrderStatus.OUT_FOR_DELIVERY, timestamp=now))
+    await order.save()
 
-    await firebase_service.update_tracking_status(request.app.state.firebase_app, restaurant_order_id, "out_for_delivery")
+    await firebase_service.update_tracking_status(request.app.state.firebase_app, order_id, "out_for_delivery")
 
-    return {"message": "Order picked up", "restaurant_order_id": restaurant_order_id, "status": "out_for_delivery"}
+    return {"message": "Order picked up", "order_id": order_id, "status": "out_for_delivery"}
 
 
-@router.put('/orders/{restaurant_order_id}/delivered')
+@router.put('/orders/{order_id}/delivered')
 async def mark_delivered(
-    restaurant_order_id: str,
+    order_id: str,
     payload: DeliveredConfirmPayload,
     request: Request,
     user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can mark orders delivered.")),
@@ -314,29 +311,29 @@ async def mark_delivered(
     if not partner:
         return NotFoundError('Delivery partner profile not found')
 
-    restaurant_order = await RestaurantOrder.get(restaurant_order_id)
-    if not restaurant_order:
+    order = await Order.get(order_id)
+    if not order:
         return NotFoundError('Order not found')
-    if not restaurant_order.delivery_partner or restaurant_order.delivery_partner.ref.id != partner.id:
+    if not order.delivery_partner or order.delivery_partner.ref.id != partner.id:
         return UnauthorizedError('This order is not assigned to you')
-    if restaurant_order.status != OrderStatus.OUT_FOR_DELIVERY:
+    if order.status != OrderStatus.OUT_FOR_DELIVERY:
         return ValidationMismatchError(
-            f'Cannot mark delivered from status "{restaurant_order.status.value}"',
+            f'Cannot mark delivered from status "{order.status.value}"',
             'STATUS_TRANSITION_INVALID',
-            {'current_status': restaurant_order.status.value},
+            {'current_status': order.status.value},
         )
-    if payload.otp != restaurant_order.otp:
+    if payload.otp != order.otp:
         return BadRequestError('Invalid OTP')
 
     now = datetime.now(timezone.utc)
-    restaurant_order.status = OrderStatus.DELIVERED
-    restaurant_order.delivery_time = now
-    restaurant_order.update_status.append(StatusUpdate(status=OrderStatus.DELIVERED, timestamp=now))
-    await restaurant_order.save()
-    await sync_parent_order_status(restaurant_order.order.ref.id)
+    order.status = OrderStatus.DELIVERED
+    order.delivery_time = now
+    order.updated_at = now
+    order.update_status.append(StatusUpdate(status=OrderStatus.DELIVERED, timestamp=now))
+    await order.save()
 
     redis = request.app.state.redis
     await geo_service.mark_online(redis, str(user['id']))
-    await firebase_service.cleanup_tracking_node(request.app.state.firebase_app, restaurant_order_id)
+    await firebase_service.cleanup_tracking_node(request.app.state.firebase_app, order_id)
 
-    return {"message": "Order delivered", "restaurant_order_id": restaurant_order_id, "status": "delivered"}
+    return {"message": "Order delivered", "order_id": order_id, "status": "delivered"}

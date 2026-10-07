@@ -175,14 +175,14 @@ async def run_update_logic():
 
 
 @celery_app.task(name="core.services.celery_worker.process_delivery_assignment_task")
-def process_delivery_assignment_task(restaurant_order_id: str, round_number: int = 0):
-    asyncio.run(_process_delivery_assignment(restaurant_order_id, round_number))
+def process_delivery_assignment_task(order_id: str, round_number: int = 0):
+    asyncio.run(_process_delivery_assignment(order_id, round_number))
 
 
-async def _process_delivery_assignment(restaurant_order_id: str, round_number: int):
+async def _process_delivery_assignment(order_id: str, round_number: int):
     from ..database import init_db
     from ..common.models.globals import Config
-    from ..common.models.order import Order, RestaurantOrder, OrderStatus
+    from ..common.models.order import Order, OrderStatus
     from .redis_service import get_redis_service
     from . import geo_service
     from . import firebase_service
@@ -191,11 +191,11 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
     from beanie import PydanticObjectId
 
     await init_db()
-    restaurant_order = await RestaurantOrder.get(PydanticObjectId(restaurant_order_id))
+    order = await Order.get(PydanticObjectId(order_id))
     # Idempotency / race guards: stop if already assigned, cancelled, or no longer awaiting pickup.
-    if not restaurant_order or restaurant_order.delivery_partner is not None:
+    if not order or order.delivery_partner is not None:
         return
-    if restaurant_order.status != OrderStatus.READY_FOR_PICKUP:
+    if order.status != OrderStatus.READY_FOR_PICKUP:
         return
 
     config = await Config.get_instance()
@@ -221,22 +221,22 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
                     logger.warning(f"Firebase not available in worker, skipping: {e}")
 
         if round_number >= MAX_ROUNDS:
-            logger.error(f"No delivery partner found for restaurant_order {restaurant_order_id} after {MAX_ROUNDS} rounds")
+            logger.error(f"No delivery partner found for order {order_id} after {MAX_ROUNDS} rounds")
             # Clean up any offers written in earlier rounds of this cascade
             # that nobody accepted/rejected in time - otherwise they sit in
             # Firebase forever and can shadow a partner's next real offer
             # (delivery_boy_app previously picked an arbitrary entry from
             # /delivery_offers/{uid} rather than the most recent one).
-            offered = await geo_service.get_offered_partners(redis, restaurant_order_id)
+            offered = await geo_service.get_offered_partners(redis, order_id)
             if offered and firebase_app:
-                await firebase_service.clear_offers_for_order(firebase_app, offered, restaurant_order_id)
-            await geo_service.clear_offer_tracking(redis, restaurant_order_id)
+                await firebase_service.clear_offers_for_order(firebase_app, offered, order_id)
+            await geo_service.clear_offer_tracking(redis, order_id)
             return
 
-        restaurant = await restaurant_order.restaurant.fetch()
+        restaurant = await order.restaurant.fetch()
         lng, lat = restaurant.location_coordinates.long, restaurant.location_coordinates.lat
 
-        already_offered = await geo_service.get_offered_partners(redis, restaurant_order_id)
+        already_offered = await geo_service.get_offered_partners(redis, order_id)
         candidates = await geo_service.get_nearby_online_partners(
             redis, lng, lat, limit=TOP_N_CANDIDATES, radii_km=RADII_KM, exclude=already_offered,
         )
@@ -244,15 +244,14 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
             # Nobody new to offer to right now - try again after the timeout in case
             # someone comes online / frees up (bounded by MAX_ROUNDS above).
             process_delivery_assignment_task.apply_async(
-                args=[restaurant_order_id, round_number + 1], countdown=OFFER_TIMEOUT_SECONDS,
+                args=[order_id, round_number + 1], countdown=OFFER_TIMEOUT_SECONDS,
             )
             return
 
-        drop_location = restaurant_order.delivery_address.location if restaurant_order.delivery_address else None
+        drop_location = order.delivery_address.location if order.delivery_address else None
         drop_lat, drop_lng = (drop_location[0], drop_location[1]) if drop_location else (None, None)
 
-        parent_order = await Order.get(restaurant_order.order.ref.id)
-        payout_amount = parent_order.delivery_fee if parent_order else 0.0
+        payout_amount = order.delivery_fee
 
         route = None
         if drop_lat is not None and drop_lng is not None:
@@ -274,7 +273,7 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
             route_polyline = None
 
         offer_payload_base = {
-            "restaurant_order_id": restaurant_order_id,
+            "order_id": order_id,
             "restaurant_id": str(restaurant.id),
             "restaurant_name": restaurant.name,
             # Lets the client pick the most recently written offer if more than
@@ -287,7 +286,7 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
                 # checkout form and the delivery-address payload build it) - not GeoJSON.
                 "lat": drop_lat,
                 "lng": drop_lng,
-                "address": restaurant_order.delivery_address.full_address if restaurant_order.delivery_address else None,
+                "address": order.delivery_address.full_address if order.delivery_address else None,
             },
             "payout_amount": payout_amount,
             "eta_minutes": eta_minutes,
@@ -299,13 +298,13 @@ async def _process_delivery_assignment(restaurant_order_id: str, round_number: i
         for candidate in candidates:
             payload = {**offer_payload_base, "distance_km": candidate["distance_km"]}
             if firebase_app:
-                await firebase_service.write_offer(firebase_app, candidate["partner_id"], restaurant_order_id, payload)
+                await firebase_service.write_offer(firebase_app, candidate["partner_id"], order_id, payload)
 
         await geo_service.record_offered_partners(
-            redis, restaurant_order_id, partner_ids, ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
+            redis, order_id, partner_ids, ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
         )
         process_delivery_assignment_task.apply_async(
-            args=[restaurant_order_id, round_number + 1], countdown=OFFER_TIMEOUT_SECONDS,
+            args=[order_id, round_number + 1], countdown=OFFER_TIMEOUT_SECONDS,
         )
     finally:
         await redis.close()

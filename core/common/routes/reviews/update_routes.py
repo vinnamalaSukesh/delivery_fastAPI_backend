@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from ...models.order import RestaurantOrder, Order
+from ...models.order import Order
 from ....food.models.menu import MenuItem
 from ....food.models.restaurant import Restaurant
 from ...schemas.reviews import CreateReviewSchema
@@ -14,21 +14,20 @@ router = APIRouter(prefix="/reviews", tags=["reviews"])
 async def create_review(payload: CreateReviewSchema, user: dict = Depends(getCurrentUserId)):
     if not user:
         return UnauthorizedError("User must be logged in to submit a review")
-    sub_order = await RestaurantOrder.get(PydanticObjectId(payload.order))
-    if not sub_order:
+    order = await Order.get(PydanticObjectId(payload.order))
+    if not order:
         return NotFoundError("Order not found")
-    parent_order = await Order.get(sub_order.order.ref.id)
-    if not parent_order or str(parent_order.user.ref.id) != str(user["id"]):
+    if str(order.user.ref.id) != str(user["id"]):
         return UnauthorizedError("User can only review their own orders")
 
-    existing_review = await Review.find_one(Review.order == DBRef("restaurant_orders", PydanticObjectId(payload.order)))
+    existing_review = await Review.find_one(Review.order == DBRef("orders", PydanticObjectId(payload.order)))
     if existing_review:
         return ConflictError("This order has already been reviewed")
 
     review = Review(
         user=DBRef("users", PydanticObjectId(user["id"])),
         restaurant=DBRef("restaurants", PydanticObjectId(payload.restaurant)),
-        order=DBRef("restaurant_orders", PydanticObjectId(payload.order)),
+        order=DBRef("orders", PydanticObjectId(payload.order)),
         rating=payload.rating,
         delivery_rating=payload.delivery_rating,
         text=payload.text,

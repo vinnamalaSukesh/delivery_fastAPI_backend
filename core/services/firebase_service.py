@@ -33,43 +33,43 @@ async def mint_custom_token(app, uid: str, claims: Optional[dict] = None) -> Opt
     return token.decode() if isinstance(token, bytes) else token
 
 
-async def write_offer(app, partner_id: str, restaurant_order_id: str, payload: dict) -> None:
+async def write_offer(app, partner_id: str, order_id: str, payload: dict) -> None:
     if app is None:
         logger.warning("Firebase not configured - skipping offer write")
         return
-    await run_in_threadpool(lambda: _ref(app, f"/delivery_offers/{partner_id}/{restaurant_order_id}").set(payload))
+    await run_in_threadpool(lambda: _ref(app, f"/delivery_offers/{partner_id}/{order_id}").set(payload))
 
 
-async def clear_offer(app, partner_id: str, restaurant_order_id: str) -> None:
+async def clear_offer(app, partner_id: str, order_id: str) -> None:
     if app is None:
         return
-    await run_in_threadpool(lambda: _ref(app, f"/delivery_offers/{partner_id}/{restaurant_order_id}").delete())
+    await run_in_threadpool(lambda: _ref(app, f"/delivery_offers/{partner_id}/{order_id}").delete())
 
 
-async def clear_offers_for_order(app, partner_ids: Iterable[str], restaurant_order_id: str) -> None:
+async def clear_offers_for_order(app, partner_ids: Iterable[str], order_id: str) -> None:
     if app is None:
         return
     for partner_id in partner_ids:
         try:
-            await clear_offer(app, partner_id, restaurant_order_id)
+            await clear_offer(app, partner_id, order_id)
         except Exception as e:
-            logger.warning(f"Failed to clear offer for partner {partner_id} / order {restaurant_order_id}: {e}")
+            logger.warning(f"Failed to clear offer for partner {partner_id} / order {order_id}: {e}")
 
 
-async def init_tracking_node(app, restaurant_order_id: str, payload: dict) -> None:
+async def init_tracking_node(app, order_id: str, payload: dict) -> None:
     if app is None:
         logger.warning("Firebase not configured - skipping tracking node init")
         return
-    await run_in_threadpool(lambda: _ref(app, f"/tracking/{restaurant_order_id}").set(payload))
+    await run_in_threadpool(lambda: _ref(app, f"/tracking/{order_id}").set(payload))
 
 
-async def update_tracking_status(app, restaurant_order_id: str, status: str) -> None:
+async def update_tracking_status(app, order_id: str, status: str) -> None:
     if app is None:
         return
-    await run_in_threadpool(lambda: _ref(app, f"/tracking/{restaurant_order_id}/status").set(status))
+    await run_in_threadpool(lambda: _ref(app, f"/tracking/{order_id}/status").set(status))
 
 
-async def cleanup_tracking_node(app, restaurant_order_id: str) -> None:
+async def cleanup_tracking_node(app, order_id: str) -> None:
     if app is None:
         return
-    await run_in_threadpool(lambda: _ref(app, f"/tracking/{restaurant_order_id}").delete())
+    await run_in_threadpool(lambda: _ref(app, f"/tracking/{order_id}").delete())

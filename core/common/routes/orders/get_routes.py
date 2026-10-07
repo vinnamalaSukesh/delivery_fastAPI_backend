@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Query
 from typing import List, Optional
-from ...models.order import Order, RestaurantOrder, OrderStatus, TableReservation
+from ...models.order import Order, OrderStatus, TableReservation
 from ...models.auth import User
 from ....services.jwt import getCurrentUserId
 from ....services.http import *
@@ -15,9 +15,8 @@ async def get_orders(user: User = Depends(getCurrentUserId), limit: int = Query(
     if not user:
         return UnauthorizedError('User not authenticated')
     orders = await Order.find(Order.user == DBRef('users', PydanticObjectId(user['id']))).limit(limit).skip(offset).to_list()
-    restaurant_orders = await RestaurantOrder.find(In(RestaurantOrder.order, [DBRef('orders', PydanticObjectId(order.id)) for order in orders])).to_list()
     reservations = await TableReservation.find(TableReservation.user == DBRef('users', PydanticObjectId(user['id']))).to_list()
-    return { "orders": orders,"sub_orders": restaurant_orders,  "reservations": reservations }
+    return { "orders": orders, "reservations": reservations }
 
 @router.get("/customer/{order_id}")
 async def get_order_details(order_id: str, user: User = Depends(getCurrentUserId)):
@@ -26,8 +25,7 @@ async def get_order_details(order_id: str, user: User = Depends(getCurrentUserId
     order = await Order.find_one(Order.id == PydanticObjectId(order_id), Order.user == DBRef('users', PydanticObjectId(user['id'])))
     if not order:
         return NotFoundError(f'Order with id {order_id} not found')
-    sub_orders = await RestaurantOrder.find(RestaurantOrder.order == DBRef('orders', PydanticObjectId(order_id))).to_list()
-    return { "order": order, "sub_orders": sub_orders }
+    return { "order": order }
 
 @router.get("/restaurant/{restaurant_id}")
 async def get_restaurant_orders(
@@ -48,10 +46,10 @@ async def get_restaurant_orders(
             OrderStatus.READY_FOR_PICKUP, OrderStatus.DRIVER_ASSIGNED, OrderStatus.OUT_FOR_DELIVERY
         ]
 
-    orders = await RestaurantOrder.find(
-        RestaurantOrder.restaurant == DBRef('restaurants', PydanticObjectId(restaurant_id)),
-        # RestaurantOrder.created_at >= today_start,
-        In(RestaurantOrder.status, query_status)
+    orders = await Order.find(
+        Order.restaurant == DBRef('restaurants', PydanticObjectId(restaurant_id)),
+        # Order.created_at >= today_start,
+        In(Order.status, query_status)
     ).to_list()
     table_reservations = await TableReservation.find(TableReservation.restaurant == DBRef('restaurants', PydanticObjectId(restaurant_id))).to_list()
     return { "orders": orders, "reservations": table_reservations }

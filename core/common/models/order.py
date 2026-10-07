@@ -69,7 +69,12 @@ class OrderItem(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 class Order(Document):
+    """One order = one restaurant. A cart can only hold items from a single
+    restaurant (enforced in POST /orders/create), so the order itself carries the
+    restaurant, line items, delivery assignment and fulfilment timeline."""
     user: Link[User]
+    restaurant: Link[Restaurant]
+    items: List[OrderItem] = Field(default_factory=list)
     items_price: float
     tax_fee: float = 0.0
     delivery_fee: float = 0.0
@@ -94,11 +99,29 @@ class Order(Document):
     is_refunded: bool = False
     refund_amount: Optional[float] = None
     refund_reason: Optional[str] = None
-    
+
+    # Fulfilment / delivery
+    delivery_partner: Optional[Link[DeliveryPartner]] = None
+    delivery_address: Optional[Address] = None
+    pickup_time: Optional[datetime] = None
+    otp: Optional[str] = None
+    delivery_time: Optional[datetime] = None
+    preparation_time: Optional[datetime] = None
+    total_time: Optional[datetime] = None
+    # Set once this order's delivery_fee has been included in a partner
+    # payout (see payout_service.py) so it's never paid out twice. Cleared
+    # back to None if that payout ends up FAILED.
+    delivery_payout: Optional[Link["PaymentTransaction"]] = None
+
+    update_status: List[StatusUpdate] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     class Settings:
         name = "orders"
+        indexes = [
+            pymongo.IndexModel([("restaurant", pymongo.ASCENDING), ("status", pymongo.ASCENDING)]),
+            pymongo.IndexModel([("delivery_partner", pymongo.ASCENDING), ("status", pymongo.ASCENDING)]),
+        ]
 
 class TableReservation(Document):
     restaurant: Link[Restaurant]
@@ -134,9 +157,9 @@ class PaymentTransaction(Document):
     order: Optional[Link[Order]] = None
     reservation: Optional[Link[TableReservation]] = None
     delivery_partner: Optional[Link[DeliveryPartner]] = None
-    # Which delivered RestaurantOrders this payout covers, so they're never
+    # Which delivered Orders this payout covers, so they're never
     # counted again in a later payout run - see payout_service.py.
-    covered_restaurant_order_ids: Optional[List[str]] = None
+    covered_order_ids: Optional[List[str]] = None
     # None for the automatic weekly job, set to the acting admin for a manual initiate.
     initiated_by: Optional[Link[User]] = None
 
@@ -175,28 +198,6 @@ class PaymentTransaction(Document):
             pymongo.IndexModel([("delivery_partner", pymongo.ASCENDING)]),
         ]
 
-class RestaurantOrder(Document):
-    restaurant: Link[Restaurant]
-    order: Link[Order]
-    status: OrderStatus = OrderStatus.PENDING
-    items: List[OrderItem] = Field(default_factory=list)
-    total_price: float = 0.0
-    delivery_partner: Optional[Link[DeliveryPartner]] = None
-    delivery_address: Optional[Address] = None
-    pickup_time: Optional[datetime] = None
-    otp: Optional[str] = None
-    delivery_time: Optional[datetime] = None
-    preparation_time: Optional[datetime] = None
-    total_time: Optional[datetime] = None
-    # Set once this order's delivery_fee has been included in a partner
-    # payout (see payout_service.py) so it's never paid out twice. Cleared
-    # back to None if that payout ends up FAILED.
-    delivery_payout: Optional[Link[PaymentTransaction]] = None
-
-    update_status: List[StatusUpdate] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    class Settings:
-        name = "restaurant_orders"
-        indexes = [
-            pymongo.IndexModel([("restaurant", pymongo.ASCENDING), ("order", pymongo.ASCENDING)], unique=True),
-        ]
+# Order.delivery_payout points at PaymentTransaction, which is defined after Order
+# (PaymentTransaction links back to Order), so resolve that forward reference here.
+Order.model_rebuild()

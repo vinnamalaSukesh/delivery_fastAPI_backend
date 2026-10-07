@@ -8,7 +8,7 @@ from pymongo import IndexModel, ASCENDING
 from ..models.auth import User, DeliveryPartner
 from ...food.models.restaurant import Restaurant
 from ...food.models.menu import MenuItem
-from ..models.order import RestaurantOrder
+from ..models.order import Order
 
 class ReviewStatus(str, Enum):
     PENDING = "pending"       # Waiting for automated profanity check
@@ -17,7 +17,7 @@ class ReviewStatus(str, Enum):
 class Review(Document):
     user: Link[User]
     restaurant: Link[Restaurant]
-    order: Link[RestaurantOrder] 
+    order: Link[Order]
     rating: int = Field(ge=1, le=5) 
     delivery_rating: Optional[int] = Field(default=None, ge=1, le=5)
 

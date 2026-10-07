@@ -34,7 +34,7 @@ from redis.asyncio import Redis
 GEO_KEY = "delivery:live:locations"
 STATUS_KEY = "delivery:status"
 LAST_SEEN_KEY = "delivery:last_seen"
-OFFER_SET_KEY_FMT = "delivery:offer:{restaurant_order_id}"
+OFFER_SET_KEY_FMT = "delivery:offer:{order_id}"
 STALE_AFTER_SECONDS = 90
 
 
@@ -124,24 +124,24 @@ async def get_nearby_online_partners(
     return []
 
 
-async def record_offered_partners(redis: Redis, restaurant_order_id: str, partner_ids: list[str], ttl_seconds: int) -> None:
+async def record_offered_partners(redis: Redis, order_id: str, partner_ids: list[str], ttl_seconds: int) -> None:
     if not partner_ids:
         return
-    key = OFFER_SET_KEY_FMT.format(restaurant_order_id=restaurant_order_id)
+    key = OFFER_SET_KEY_FMT.format(order_id=order_id)
     await redis.sadd(key, *partner_ids)
     await redis.expire(key, ttl_seconds)
 
 
-async def get_offered_partners(redis: Redis, restaurant_order_id: str) -> set:
-    key = OFFER_SET_KEY_FMT.format(restaurant_order_id=restaurant_order_id)
+async def get_offered_partners(redis: Redis, order_id: str) -> set:
+    key = OFFER_SET_KEY_FMT.format(order_id=order_id)
     return await redis.smembers(key)
 
 
-async def remove_offered_partner(redis: Redis, restaurant_order_id: str, partner_id: str) -> None:
-    key = OFFER_SET_KEY_FMT.format(restaurant_order_id=restaurant_order_id)
+async def remove_offered_partner(redis: Redis, order_id: str, partner_id: str) -> None:
+    key = OFFER_SET_KEY_FMT.format(order_id=order_id)
     await redis.srem(key, partner_id)
 
 
-async def clear_offer_tracking(redis: Redis, restaurant_order_id: str) -> None:
-    key = OFFER_SET_KEY_FMT.format(restaurant_order_id=restaurant_order_id)
+async def clear_offer_tracking(redis: Redis, order_id: str) -> None:
+    key = OFFER_SET_KEY_FMT.format(order_id=order_id)
     await redis.delete(key)

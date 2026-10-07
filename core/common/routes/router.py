@@ -58,6 +58,9 @@ router.include_router(search_router)
 router.include_router(auth_router)
 router.include_router(admin_router)
 
+from .dashboard.routes import router as dashboard_router
+router.include_router(dashboard_router, tags=['Dashboards'])
+
 from .coupons.get_routes import router as coupons_get_router
 from .coupons.update_routes import router as coupons_update_router
 coupons_router = APIRouter(prefix='/coupons', tags=['Coupons'])

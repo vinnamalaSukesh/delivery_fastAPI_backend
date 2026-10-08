@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 import pymongo
 from ..models.cart import Cart, AddonGroup
 from ..models.auth import User, DeliveryPartner
+from ..models.address import Address
 from typing import List, Optional, Dict, Any
 from enum import Enum
 from ...food.models.restaurant import Restaurant
@@ -51,14 +52,6 @@ class StatusUpdate(BaseModel):
     status: OrderStatus
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class Address(BaseModel):
-    full_address: str
-    landmark: Optional[str] = None
-    city: str
-    state: str
-    pincode: str
-    location: Optional[List[float]] = None
-
 class OrderItem(BaseModel):
     item: Link[MenuItem]
     name: str
@@ -102,7 +95,10 @@ class Order(Document):
 
     # Fulfilment / delivery
     delivery_partner: Optional[Link[DeliveryPartner]] = None
-    delivery_address: Optional[Address] = None
+    # Stored by id, not copied in: addresses are soft-delete only, and editing one
+    # creates a new address (see address/update_routes.py), so an order keeps pointing
+    # at exactly the address it was placed with.
+    delivery_address: Optional[Link[Address]] = None
     pickup_time: Optional[datetime] = None
     otp: Optional[str] = None
     delivery_time: Optional[datetime] = None
@@ -122,6 +118,16 @@ class Order(Document):
             pymongo.IndexModel([("restaurant", pymongo.ASCENDING), ("status", pymongo.ASCENDING)]),
             pymongo.IndexModel([("delivery_partner", pymongo.ASCENDING), ("status", pymongo.ASCENDING)]),
         ]
+
+    async def load_delivery_address(self) -> Optional[Address]:
+        """The order's Address document (resolved even if it was since soft-deleted), or
+        None for orders without one (take-away). Also replaces the Link on `self`, so a
+        response serialising this order includes the address details."""
+        if self.delivery_address is None:
+            return None
+        if isinstance(self.delivery_address, Link):
+            await self.fetch_link(Order.delivery_address)
+        return None if isinstance(self.delivery_address, Link) else self.delivery_address
 
 class TableReservation(Document):
     restaurant: Link[Restaurant]

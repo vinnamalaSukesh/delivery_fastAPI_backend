@@ -26,7 +26,7 @@ async def _get_menu_item_by_id(item_id: str):
     except Exception:
         return None
 
-    return await MenuItem.get(object_id)
+    return await MenuItem.get_active(object_id)
 
 
 async def _get_global_menu_owner_ref(user: dict):
@@ -113,7 +113,7 @@ async def get_menu(restaurant_id: str, offset: int = 0, limit: int = 5, filters:
     
 @router.get('/menu/{item_id}')
 async def get_menu_item(item_id: str):
-    menu_item = await MenuItem.get(PydanticObjectId(item_id))
+    menu_item = await MenuItem.get_active(PydanticObjectId(item_id))
     if not menu_item:
         return NotFoundError('Menu item not found.')
     return menu_item

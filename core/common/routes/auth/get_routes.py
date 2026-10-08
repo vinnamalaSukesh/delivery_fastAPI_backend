@@ -298,7 +298,7 @@ async def staff_set_pin(payload: StaffSetPinPayload, manager = Depends(require_r
     if not staff_user:
         return NotFoundError('Staff not found')
 
-    assignment = await StaffRoles.get(PydanticObjectId(token_payload['staff_role_id']))
+    assignment = await StaffRoles.get_active(PydanticObjectId(token_payload['staff_role_id']))
     if not assignment or str(assignment.user.ref.id) != str(staff_user.id):
         return BadRequestError('Verification does not match this staff member')
 

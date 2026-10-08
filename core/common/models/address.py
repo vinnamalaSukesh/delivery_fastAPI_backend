@@ -1,7 +1,8 @@
-from beanie import Document, Link
+from beanie import Link
 from ..models.auth import User
+from .soft_delete import SoftDeleteDocument
 
-class Address(Document):
+class Address(SoftDeleteDocument):
     full_address: str
     landmark: str
     city: str

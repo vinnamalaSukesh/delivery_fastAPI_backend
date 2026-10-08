@@ -113,6 +113,7 @@ async def verify_otp_and_login(payload: OTPVerify, request: Request):
         "access_token": access_token,
         "refresh_token": refresh_token,
     }
+
 @router.post('/{restaurant_id}/add-staff')
 async def add_staff(
     restaurant_id: str,
@@ -154,9 +155,19 @@ async def add_staff(
         "user": DBRef("users", PydanticObjectId(staff_user.id)),
         "store_id": PydanticObjectId(restaurant_id),
         "store_type": StoreType.RESTAURANT,
-    })
-    if existing_assignment:
+    }, include_deleted=True)
+    if existing_assignment and not existing_assignment.is_deleted:
         raise ConflictError('User is already a staff member of this restaurant.')
+    if existing_assignment:
+        # Previously removed (soft-deleted): bring that row back rather than inserting a
+        # second one, which the unique (store, user) index would reject. Starts clean -
+        # new role, no old PIN, not blocked.
+        existing_assignment.role = payload.role
+        existing_assignment.pin_hash = None
+        existing_assignment.blocked = False
+        existing_assignment.failed_attempts = 0
+        await existing_assignment.restore()
+        return {"message": "Staff member added successfully.", "user_id": str(staff_user.id)}
 
     await StaffRoles(
         store_id=PydanticObjectId(restaurant_id),
@@ -184,15 +195,16 @@ async def remove_staff(
     if not is_authorized:
         raise UnauthorizedError('You are not authorized to remove staff members from this restaurant.')
 
-    user = await User.find_one({ "phone": payload.phone })
-    if not user:
+    staff_user = await User.find_one({ "phone": payload.phone })
+    if not staff_user:
         raise NotFoundError('User not found.')
     store_role = await StaffRoles.find_one({
-        "user": DBRef("users", PydanticObjectId(user.id)),
+        "user": DBRef("users", PydanticObjectId(staff_user.id)),
         "store_id": PydanticObjectId(restaurant_id),
         "store_type": StoreType.RESTAURANT,
     })
     if not store_role:
         raise NotFoundError('Staff role not found.')
-    await store_role.delete()
+    # Soft delete (the role row stays), recording who removed them.
+    await store_role.soft_delete(by=PydanticObjectId(user['id']))
     return {"message": "Staff member removed successfully."}

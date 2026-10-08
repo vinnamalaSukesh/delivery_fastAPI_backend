@@ -44,6 +44,10 @@ async def create_coupon(coupon: CouponSchema, user = Depends(require_role(Role.S
 
     created_by_role = CreatedBYRole.SUPER_ADMIN if is_super_admin else CreatedBYRole.SELLER
 
+    # Codes are unique even across soft-deleted coupons (past orders reference them).
+    if await Coupon.find_one(Coupon.code == coupon.code, include_deleted=True):
+        return ConflictError(f'The coupon code "{coupon.code}" is already used by an existing or deleted coupon.')
+
     # Parse datetime strings
     from dateutil import parser
     start_date = parser.parse(coupon.start_date) if isinstance(coupon.start_date, str) else coupon.start_date
@@ -76,7 +80,7 @@ async def create_coupon(coupon: CouponSchema, user = Depends(require_role(Role.S
 
 @router.put('/update/{coupon_id}')
 async def update_coupon(coupon_id: str, coupon: CouponSchema, user = Depends(require_role(Role.SUPER_ADMIN, Role.SELLER))):
-    existing_coupon = await Coupon.get(PydanticObjectId(coupon_id))
+    existing_coupon = await Coupon.get_active(PydanticObjectId(coupon_id))
     if not existing_coupon:
         return NotFoundError("Coupon not found")
 
@@ -115,14 +119,14 @@ async def update_coupon(coupon_id: str, coupon: CouponSchema, user = Depends(req
 
 @router.delete('/delete/{coupon_id}')
 async def delete_coupon(coupon_id: str, user = Depends(require_role(Role.SUPER_ADMIN, Role.SELLER))):
-    existing_coupon = await Coupon.get(PydanticObjectId(coupon_id))
+    existing_coupon = await Coupon.get_active(PydanticObjectId(coupon_id))
     if not existing_coupon:
         return NotFoundError("Coupon not found")
 
     if Role.SUPER_ADMIN not in user['roles'] and existing_coupon.createdBy.ref.id != user['id']:
         return UnauthorizedError("You do not have permission to delete this coupon")
 
-    await existing_coupon.delete()
+    await existing_coupon.soft_delete(by=PydanticObjectId(user['id']))
     return {"message": "Coupon deleted successfully"}
 
 class CreateGiftCardSchema(BaseModel):

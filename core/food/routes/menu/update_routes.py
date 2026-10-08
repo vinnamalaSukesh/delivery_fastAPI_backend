@@ -23,7 +23,7 @@ async def add_menu_item(
     if not restaurant or not await is_store_staff(user['id'], restaurant.id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]):
         return NotFoundError('Restaurant not found.')
     menu_category = await MenuCategories.get(PydanticObjectId(item.category))
-    global_menu = await GlobalMenu.get(PydanticObjectId(item.global_menu)) if item.global_menu else None
+    global_menu = await GlobalMenu.get_active(PydanticObjectId(item.global_menu)) if item.global_menu else None
 
     if not global_menu:
         return NotFoundError('Global menu item not found.')
@@ -90,7 +90,7 @@ async def update_menu_item(
     user = Depends(require_role(Role.STORE_MANAGER, message="User not authorized to update menu items.")),
     item: updateMenuItemSchema = Body(...),
 ):
-    menu_item = await MenuItem.get(PydanticObjectId(item_id))
+    menu_item = await MenuItem.get_active(PydanticObjectId(item_id))
     if not menu_item:
         return NotFoundError('Menu item not found.')
 
@@ -161,7 +161,7 @@ async def update_menu_item(
 
 @router.delete('/{item_id}')
 async def delete_menu_item(item_id: str = Path(...), user = Depends(require_role(Role.STORE_MANAGER, message="User not authorized to delete menu items."))):
-    menu_item = await MenuItem.get(PydanticObjectId(item_id))
+    menu_item = await MenuItem.get_active(PydanticObjectId(item_id))
     if not menu_item:
         return NotFoundError('Menu item not found.')
 
@@ -169,7 +169,8 @@ async def delete_menu_item(item_id: str = Path(...), user = Depends(require_role
     if not await is_store_staff(user['id'], restaurant_id, StoreType.RESTAURANT, roles=[Role.STORE_MANAGER]):
         return UnauthorizedError('User not authorized to delete this menu item.')
 
-    await menu_item.delete()
+    # Soft delete: past orders and reviews still reference this item.
+    await menu_item.soft_delete(by=PydanticObjectId(user['id']))
     return {"message": "Menu item deleted successfully", "menu_item_id": str(item_id)}
 
 @router.post('/global-menu/new-item')
@@ -201,7 +202,7 @@ async def add_global_menu_bulk(
 ):
     added_items = []
     for item_id in items:
-        menu_item = await GlobalCatalog.get(PydanticObjectId(item_id))
+        menu_item = await GlobalCatalog.get_active(PydanticObjectId(item_id))
         if not menu_item:
             continue
         
@@ -225,7 +226,7 @@ async def update_global_menu_item(
     global_menu_id: str = Path(...),
     item: UpdateGlobalMenuItemSchema = Body(...),
 ):
-    global_menu_item = await GlobalMenu.get(PydanticObjectId(global_menu_id))
+    global_menu_item = await GlobalMenu.get_active(PydanticObjectId(global_menu_id))
     if not global_menu_item:
         return NotFoundError('Global menu item not found.')
 
@@ -251,12 +252,13 @@ async def delete_global_menu_item(
     user = Depends(require_role(Role.SELLER, message="User not authorized to delete global menu items.")),
     global_menu_id: str = Path(...),
 ):
-    global_menu_item = await GlobalMenu.get(PydanticObjectId(global_menu_id))
+    global_menu_item = await GlobalMenu.get_active(PydanticObjectId(global_menu_id))
     if not global_menu_item:
         return NotFoundError('Global menu item not found.')
 
     if global_menu_item.owner.ref.id != PydanticObjectId(user['id']):
         return UnauthorizedError('User not authorized to delete this global menu item.')
 
-    await global_menu_item.delete()
+    # Soft delete: menu items created from this global item still link to it.
+    await global_menu_item.soft_delete(by=PydanticObjectId(user['id']))
     return {"message": "Global menu item deleted successfully", "global_menu_id": str(global_menu_id)}

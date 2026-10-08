@@ -28,8 +28,8 @@ async def add_to_cart(
     
     if not restaurant:
         return NotFoundError("Restaurant not found")
-    menu_item = await MenuItem.get(PydanticObjectId(item.item))
-    
+    menu_item = await MenuItem.get_active(PydanticObjectId(item.item))
+
     if not menu_item:
         return NotFoundError("Item not found")
 

@@ -61,5 +61,5 @@ async def delete_global_catalog(item_id: str, user=Depends(require_role(Role.SUP
     item = await GlobalCatalog.find_one(GlobalCatalog.id == PydanticObjectId(item_id))
     if not item:
         return {"error": "Item not found"}
-    await item.delete()
+    await item.soft_delete(by=PydanticObjectId(user['id']))
     return {"message": "Item deleted successfully"}

@@ -4,6 +4,7 @@ from pymongo import IndexModel, ASCENDING
 from typing import List, Optional
 from enum import Enum
 from ...common.models.auth import User
+from ...common.models.soft_delete import SoftDeleteDocument
 from .restaurant import Restaurant
 
 class MenuCategories(Document):
@@ -30,7 +31,7 @@ class AvailableDays(str, Enum):
 class AvailableTimes(BaseModel):
     start_time: str
     end_time: str
-class GlobalMenu(Document):
+class GlobalMenu(SoftDeleteDocument):
     owner: Link[User]
     name : str
     description : Optional[str] = ""
@@ -59,7 +60,7 @@ class MenuItemVariant(BaseModel):
     preparation_time: int = 15
     in_stock: bool = True
     addon_groups : Optional[List[MenuAddonGroup]] = []
-class MenuItem(Document):
+class MenuItem(SoftDeleteDocument):
     restaurant: Link[Restaurant]
     global_menu: Optional[Link[GlobalMenu]] = None
     name : str

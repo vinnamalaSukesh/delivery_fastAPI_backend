@@ -49,7 +49,7 @@ async def get_active_order(
         return {"active_order": None}
 
     restaurant = await order.restaurant.fetch()
-    drop = order.delivery_address
+    drop = await order.load_delivery_address()
 
     return {
         "active_order": {
@@ -163,7 +163,7 @@ async def accept_offer(
     await geo_service.clear_offer_tracking(redis, order_id)
 
     restaurant = await order.restaurant.fetch()
-    drop = order.delivery_address
+    drop = await order.load_delivery_address()
 
     await firebase_service.init_tracking_node(app, order_id, {
         "order_id": order_id,

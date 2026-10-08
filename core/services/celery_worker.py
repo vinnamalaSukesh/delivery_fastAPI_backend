@@ -248,7 +248,8 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
             )
             return
 
-        drop_location = order.delivery_address.location if order.delivery_address else None
+        drop_address = await order.load_delivery_address()
+        drop_location = drop_address.location if drop_address else None
         drop_lat, drop_lng = (drop_location[0], drop_location[1]) if drop_location else (None, None)
 
         payout_amount = order.delivery_fee
@@ -286,7 +287,7 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
                 # checkout form and the delivery-address payload build it) - not GeoJSON.
                 "lat": drop_lat,
                 "lng": drop_lng,
-                "address": order.delivery_address.full_address if order.delivery_address else None,
+                "address": drop_address.full_address if drop_address else None,
             },
             "payout_amount": payout_amount,
             "eta_minutes": eta_minutes,

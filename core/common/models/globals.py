@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from enum import Enum
 from typing import Optional, List
 from ...food.models.menu import MenuCategories, SpiceLevel
+from .soft_delete import SoftDeleteDocument
 class PaymentGateway(str, Enum):
     RAZORPAY = "razorpay"
     STRIPE = "stripe"
@@ -258,7 +259,7 @@ class CatalogType(str, Enum):
     FOOD = "food"
     GROCERY = "grocery"
     PHARMACY = "pharmacy"
-class GlobalCatalog(Document):
+class GlobalCatalog(SoftDeleteDocument):
     name : str
     description : Optional[str] = ""
     category: Link[MenuCategories]

@@ -4,6 +4,7 @@ from datetime import datetime
 from enum import Enum
 from ..models.order import TransactionType
 from .auth import User, Region
+from .soft_delete import SoftDeleteDocument
 from ...food.models.restaurant import Restaurant
 from ...food.models.menu import MenuCategories
 from pymongo import ASCENDING, IndexModel
@@ -40,7 +41,7 @@ class CouponType(str, Enum):
     CATEGORY_SPECIFIC = "CATEGORY_SPECIFIC"
     USER_SPECIFIC = "USER_SPECIFIC"
     ITEM_SPECIFIC = "ITEM_SPECIFIC"
-class Coupon(Document):
+class Coupon(SoftDeleteDocument):
     code: str
     type: CouponType
     discount_type: DiscountType

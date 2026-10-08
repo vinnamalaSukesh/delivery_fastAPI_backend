@@ -183,7 +183,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
     items_restaurant_map = {}
     server_items_price = 0.0
     for item in order.items:
-        menu_item = await MenuItem.get(item.item)
+        menu_item = await MenuItem.get_active(item.item)
         if not menu_item:
             return NotFoundError(f'Menu item with id {item.item} not found')
 
@@ -330,7 +330,12 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
 
     final_price = round(payable_before_wallet - order.wallet_amount_used, 2)
 
-    address_doc = await AddressDoc.get(PydanticObjectId(order.address_id)) if order.address_id else None
+    address_doc = None
+    if order.address_id:
+        # Must be one of the customer's own, non-deleted addresses.
+        address_doc = await AddressDoc.get_active(PydanticObjectId(order.address_id))
+        if address_doc is None or address_doc.user.ref.id != PydanticObjectId(user['id']):
+            return NotFoundError('Delivery address not found. Please choose another address.')
 
     # Determine order status based on payment method
     is_cod = order.payment_method.lower() == 'cod' or order.payment_method.lower() == 'cash'
@@ -359,14 +364,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         user = DBRef('users', PydanticObjectId(user['id'])),
         restaurant = DBRef('restaurants', restaurant_id),
         items = order_items,
-        delivery_address = {
-            "full_address": address_doc.full_address,
-            "landmark": address_doc.landmark,
-            "city": address_doc.city,
-            "state": address_doc.state,
-            "pincode": address_doc.pincode,
-            "location": address_doc.location,
-        } if address_doc else None,
+        delivery_address = DBRef('addresses', address_doc.id) if address_doc else None,
         pickup_time = order.pickup_time if order.order_type == OrderType.TAKE_AWAY else None,
         otp = str(random.randint(1000, 9999)),
         items_price = server_items_price,
@@ -446,8 +444,13 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
             base_response['payment_order'] = payment_order
             return base_response
         except Exception as e:
-            # If payment order creation fails, delete the order
-            await new_order.delete()
+            # Orders are never hard-deleted: keep the record, marked failed.
+            now = datetime.now(timezone.utc)
+            new_order.status = OrderStatus.FAILED
+            new_order.payment_status = PaymentStatus.FAILED
+            new_order.updated_at = now
+            new_order.update_status.append(StatusUpdate(status=OrderStatus.FAILED, timestamp=now))
+            await new_order.save()
             logger.error(f'Failed to create payment order: {e}')
             return InternalServerError(f'Failed to create payment order: {str(e)}')
     

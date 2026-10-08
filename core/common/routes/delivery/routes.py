@@ -12,13 +12,13 @@ from datetime import datetime, timezone
 from bson import DBRef, ObjectId
 from beanie import PydanticObjectId
 from beanie.operators import In
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 
 from ....services.auth_dependencies import require_role
 from ....services.http import *
 from ....services import geo_service, firebase_service
-from ...models.auth import DeliveryPartner, Role
+from ...models.auth import DeliveryPartner, OnboardingStatus, Role
 from ...models.order import Order, OrderStatus, StatusUpdate
 from ...schemas.delivery import DeliveredConfirmPayload, LocationPingPayload, PartnerStatusUpdatePayload
 
@@ -26,7 +26,15 @@ router = APIRouter()
 
 
 async def _get_partner(user_id: PydanticObjectId):
-    return await DeliveryPartner.find_one(DeliveryPartner.user == DBRef("users", user_id))
+    """The partner's profile, for order operations. Pending, rejected and suspended
+    partners can log in and use the onboarding routes, but never get past here."""
+    partner = await DeliveryPartner.find_one(DeliveryPartner.user == DBRef("users", user_id))
+    if partner and partner.onboarding_status != OnboardingStatus.APPROVED:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Your account is {partner.onboarding_status.value.replace('_', ' ')}. Orders are available once it is approved.",
+        )
+    return partner
 
 
 @router.get('/active-order')

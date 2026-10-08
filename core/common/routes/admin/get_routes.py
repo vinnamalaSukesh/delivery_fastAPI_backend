@@ -17,7 +17,7 @@ async def get_admins():
 @router.get('/regions')
 async def get_regions():
     regions = await Region.find_all().to_list()
-    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "h3_indices": region.h3_indices, "resolution": region.resolution, "admins": region.admins, "is_active": region.is_active} for region in regions]
+    region_list = [{"id": str(region.id), "name": region.name, "code": region.code, "description": region.description, "h3_indices": region.h3_indices, "resolution": region.resolution, "admins": region.admins, "is_active": region.is_active} for region in regions]
     for region in region_list:
         admin_names = []
         for admin_id in region['admins']:

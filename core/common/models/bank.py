@@ -1,4 +1,4 @@
-from beanie import Document, Link
+from beanie import Document, Link, PydanticObjectId
 from datetime import datetime
 from enum import Enum
 from typing import Optional
@@ -20,7 +20,7 @@ class BankDetails(Document):
 
     is_verified: bool = False
     verified_at: datetime | None = None
-    verified_by: Link[User]
+    verified_by: Optional[PydanticObjectId] = None  # admin user id, unset until verified
 
     created_at: datetime
     updated_at: datetime

@@ -1,7 +1,6 @@
 from abc import ABC, abstractmethod
 from redis.asyncio import Redis
 from ..common.models.globals import Config, ServerLocation
-from ..config import settings
 
 
 class RedisService(ABC):
@@ -17,21 +16,24 @@ class RedisService(ABC):
 
 
 class DockerRedisService(RedisService):
-    """Redis running in Docker — reads connection info from environment settings."""
+    """Redis running in Docker or on this machine — reads connection info from the DB Config,
+    so the host can be "redis" (compose network) or "localhost" (local dev) without touching .env."""
+
+    def __init__(self, config: Config):
+        self.config = config
 
     def get_url(self) -> str:
-        protocol = "rediss" if settings.redis_ssl else "redis"
-        if settings.redis_password:
-            auth = f":{settings.redis_password}"
-            return f"{protocol}://{auth}@{settings.redis_host}:{settings.redis_port}/0"
-        return f"{protocol}://{settings.redis_host}:{settings.redis_port}/0"
+        protocol = "rediss" if self.config.redis_ssl else "redis"
+        if self.config.redis_password:
+            return f"{protocol}://:{self.config.redis_password}@{self.config.redis_host}:{self.config.redis_port}/0"
+        return f"{protocol}://{self.config.redis_host}:{self.config.redis_port}/0"
 
     def create_client(self) -> Redis:
         return Redis(
-            host=settings.redis_host,
-            port=settings.redis_port,
-            password=settings.redis_password or None,
-            ssl=settings.redis_ssl,
+            host=self.config.redis_host,
+            port=self.config.redis_port,
+            password=self.config.redis_password or None,
+            ssl=self.config.redis_ssl,
             decode_responses=True,
         )
 
@@ -66,7 +68,7 @@ class ExternalRedisService(RedisService):
 def get_redis_service(config: Config) -> RedisService:
     """Factory — returns the correct RedisService based on admin config."""
     if config.redis_location == ServerLocation.DOCKER:
-        return DockerRedisService()
+        return DockerRedisService(config)
     elif config.redis_location == ServerLocation.EXTERNAL:
         return ExternalRedisService(config)
     raise ValueError(f"Unsupported Redis location: {config.redis_location}")

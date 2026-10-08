@@ -11,9 +11,11 @@ auth_router.include_router(auth_delivery_router)
 
 from .admin.create_update_routes import router as admin_update_router
 from .admin.get_routes import router as admin_get_router
+from .admin.delivery_kyc_routes import router as admin_delivery_kyc_router
 admin_router = APIRouter(prefix='/admin', tags=['Admin Operations'])
 admin_router.include_router(admin_update_router)
 admin_router.include_router(admin_get_router)
+admin_router.include_router(admin_delivery_kyc_router)
 
 from .config.get_routes import router as config_get_router
 from .config.update import router as config_update_router
@@ -47,6 +49,8 @@ router.include_router(address_router)
 from .delivery.routes import router as delivery_ops_router
 delivery_router = APIRouter(prefix='/delivery', tags=['Delivery Partner Operations'])
 delivery_router.include_router(delivery_ops_router)
+from .delivery.onboarding_routes import router as delivery_onboarding_router
+delivery_router.include_router(delivery_onboarding_router)
 router.include_router(delivery_router)
 
 from .global_catalog.routes import router as global_catalog_router

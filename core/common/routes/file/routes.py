@@ -116,6 +116,8 @@ async def upload_file(
                     "method": "POST",
                     "timestamp": timestamp,
                     "signature": signature,
+                    # The public key that pairs with the secret above, so clients don't need their own copy.
+                    "api_key": config.cloud_provider_api_key,
                 }
 
     except HTTPException:

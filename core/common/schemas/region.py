@@ -4,6 +4,7 @@ from typing import List
 class AddUpdateRegion(BaseModel):
     name: str
     code: str
+    description: str = ""
     admins: List[str]
     is_active: bool
     h3_indices: List[str]

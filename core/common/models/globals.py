@@ -4,6 +4,11 @@ from enum import Enum
 from typing import Optional, List
 from ...food.models.menu import MenuCategories, SpiceLevel
 from .soft_delete import SoftDeleteDocument
+from ...config import settings
+
+DEV_CONFIG_ID = "global_config"
+PROD_CONFIG_ID = "global_config_prod"
+
 class PaymentGateway(str, Enum):
     RAZORPAY = "razorpay"
     STRIPE = "stripe"
@@ -224,14 +229,24 @@ class Config(
     MapsConfig,
     PayoutConfig,
 ):
-    id: str = Field(default="global_config", alias="_id")
+    id: str = Field(default=DEV_CONFIG_ID, alias="_id")
+
+    @classmethod
+    def config_id(cls) -> str:
+        # Dev keeps the original document. A production server (IS_PRODUCTION=true) reads
+        # its own document, so changing its Redis/Celery/storage settings never touches dev's.
+        return PROD_CONFIG_ID if settings.is_production else DEV_CONFIG_ID
 
     @classmethod
     async def get_instance(cls) -> "Config":
-        config = await cls.get("global_config")
+        config_id = cls.config_id()
+        config = await cls.get(config_id)
         if config:
             return config
-        new_config = cls(id="global_config")
+        # First boot of a new environment: start from a copy of the dev config.
+        base = await cls.get(DEV_CONFIG_ID) if config_id != DEV_CONFIG_ID else None
+        values = base.model_dump(exclude={"id"}) if base else {}
+        new_config = cls(**values, id=config_id)
         await new_config.insert()
         return new_config
 

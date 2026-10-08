@@ -58,10 +58,12 @@ class DeliverPartnerRegisterPayload(BaseModel):
     name: str
     phone: str
     city: str
-    vehicle_number: str
     vehicle_type: str
-    driving_license: str
-    driving_liscence_number: str
+    # Vehicle number and licence are collected later in onboarding (a cycle has neither).
+    vehicle_number: Optional[str] = None
+    driving_license: Optional[str] = None
+    driving_liscence_number: Optional[str] = None
+    region_id: str  # zone the rider picked from GET /auth/delivery/regions
 
 class DeliverPartnerUpdatePayload(BaseModel):
     delivery_partner_id: PydanticObjectId

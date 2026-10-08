@@ -52,6 +52,7 @@ class User(Document):
 class Region(Document):
     name: str
     code: str
+    description: str = ""  # shown to riders at signup, e.g. "Colaba, Worli, Dadar"
     h3_indices: List[str]
     resolution: int = Field(default=7, ge=0, le=15)
     admins: List[str] = []
@@ -76,5 +77,8 @@ from .delivery_partner import (  # noqa: E402, F401
     BackgroundVerifyStatus,
     KycStatus,
     KycAddress,
+    PayoutAccountStatus,
+    OnboardingStatus,
+    EmergencyContact,
 )
 

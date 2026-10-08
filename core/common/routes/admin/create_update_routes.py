@@ -35,6 +35,7 @@ async def create_region(
     new_region = Region(
         name=region.name,
         code=region.code,
+        description=region.description,
         h3_indices=valid_h3_indices,
         resolution=region.resolution,
         admins=admin_ids,
@@ -66,6 +67,7 @@ async def update_region(
     
     existing_region.name = region.name
     existing_region.code = region.code
+    existing_region.description = region.description
     existing_region.h3_indices = region.h3_indices
     existing_region.resolution = region.resolution
     existing_region.admins = users

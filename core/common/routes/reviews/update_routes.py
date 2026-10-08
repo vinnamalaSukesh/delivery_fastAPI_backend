@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 from ...models.order import Order
+from ...models.auth import DeliveryPartner
 from ....food.models.menu import MenuItem
 from ....food.models.restaurant import Restaurant
 from ...schemas.reviews import CreateReviewSchema
@@ -35,6 +36,16 @@ async def create_review(payload: CreateReviewSchema, user: dict = Depends(getCur
     )
 
     await review.insert()
+
+    # A delivery rating also counts toward the rider's own running average.
+    if payload.delivery_rating and order.delivery_partner:
+        partner = await DeliveryPartner.get(order.delivery_partner.ref.id)
+        if partner:
+            count = partner.review_count or 0
+            partner.rating = ((partner.rating or 0.0) * count + payload.delivery_rating) / (count + 1)
+            partner.review_count = count + 1
+            await partner.save()
+
     for item in payload.items:
         item_rating = ItemRating(
             item=DBRef("menu_items", PydanticObjectId(item.item)),

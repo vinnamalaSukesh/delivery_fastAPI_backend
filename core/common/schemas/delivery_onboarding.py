@@ -114,6 +114,37 @@ class ResubmissionPayload(BaseModel):
         return v
 
 
+class ProfileUpdatePayload(BaseModel):
+    """Self-service edits that don't need KYC re-verification. Documents, address and
+    bank details are deliberately absent - those go through the admin review flow."""
+
+    name: Optional[str] = None
+    email: Optional[str] = None
+    profile_pic: Optional[str] = None
+    emergency_contact: Optional[EmergencyContact] = None
+    vehicle_model: Optional[str] = None
+
+    @field_validator("name", "vehicle_model")
+    @classmethod
+    def _trim(cls, v):
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("This field cannot be empty.")
+        return v[:80]
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v):
+        if v is None:
+            return v
+        v = v.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            raise ValueError("Enter a valid email address.")
+        return v
+
+
 class SuspendPayload(BaseModel):
     reason: str
 

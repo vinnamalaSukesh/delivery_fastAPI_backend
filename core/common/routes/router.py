@@ -51,6 +51,8 @@ delivery_router = APIRouter(prefix='/delivery', tags=['Delivery Partner Operatio
 delivery_router.include_router(delivery_ops_router)
 from .delivery.onboarding_routes import router as delivery_onboarding_router
 delivery_router.include_router(delivery_onboarding_router)
+from .delivery.history_routes import router as delivery_history_router
+delivery_router.include_router(delivery_history_router)
 router.include_router(delivery_router)
 
 from .global_catalog.routes import router as global_catalog_router

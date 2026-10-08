@@ -340,6 +340,9 @@ async def mark_delivered(
     order.update_status.append(StatusUpdate(status=OrderStatus.DELIVERED, timestamp=now))
     await order.save()
 
+    partner.total_trips = (partner.total_trips or 0) + 1
+    await partner.save()
+
     redis = request.app.state.redis
     await geo_service.mark_online(redis, str(user['id']))
     await firebase_service.cleanup_tracking_node(request.app.state.firebase_app, order_id)

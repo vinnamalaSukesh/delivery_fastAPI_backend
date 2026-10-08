@@ -294,6 +294,9 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
             "route_distance_km": route_distance_km,
             "route_polyline": route_polyline,
             "round": round_number,
+            # How long the partner has to respond before the next round goes out;
+            # the app shows it as a countdown.
+            "timeout_seconds": OFFER_TIMEOUT_SECONDS,
         }
         partner_ids = [c["partner_id"] for c in candidates]
         for candidate in candidates:

@@ -55,7 +55,7 @@ async def list_signup_regions(lat: Optional[float] = None, lng: Optional[float] 
     `suggested_region_id` is the region containing that point (the app pre-selects it)."""
     regions = await Region.find({"is_active": True}).sort("name").to_list()
     suggested = onboarding_service.region_containing(regions, lat, lng) if lat is not None and lng is not None else None
-    print(f"regions: {regions} suggested: {suggested}")
+    
     return {
         "regions": [{"id": str(r.id), "name": r.name, "description": r.description} for r in regions],
         "suggested_region_id": str(suggested.id) if suggested else None,

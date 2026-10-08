@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 from beanie import Link
 from bson import DBRef
 from fastapi import APIRouter, Depends
-from ...models.auth import DeliveryPartner, OnboardingStatus, Region, Role
+from ...models.auth import DeliveryPartner, OnboardingStatus, Region, Role, User
 from ...models.bank import BankDetails
-from ...schemas.delivery_onboarding import OnboardingBankPayload, OnboardingDetailsPayload
+from ...schemas.delivery_onboarding import OnboardingBankPayload, OnboardingDetailsPayload, ProfileUpdatePayload
 from ....services.auth_dependencies import require_role
 from ....services.http import *
 from ....services import onboarding_service, payout_service
@@ -60,6 +60,75 @@ async def get_onboarding(user=Depends(require_role(Role.DELIVERY_PERSON, message
     if not partner:
         return NotFoundError('Delivery partner profile not found')
     return await _serialize(partner)
+
+
+@router.get('/profile')
+async def get_profile(user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can view their profile."))):
+    """Everything the profile screen shows: the onboarding data (documents, vehicle,
+    bank - already masked by _serialize) plus account details and performance stats."""
+    partner = await _partner_for(user)
+    if not partner:
+        return NotFoundError('Delivery partner profile not found')
+
+    account = await User.get(user['id'])
+    region = await Region.get(partner.region_id) if partner.region_id else None
+
+    data = await _serialize(partner)
+    data["account"] = {
+        "name": account.name if account else None,
+        "phone": account.phone if account else None,
+        "email": account.email if account else None,
+        "profile_pic": account.profile_pic if account else None,
+        "joined_at": account.created_at.isoformat() if account else None,
+    }
+    data["region_name"] = region.name if region else None
+    data["vehicle_model"] = partner.vehicle_model
+    data["kyc_status"] = partner.kyc_status.value
+    data["stats"] = {
+        "rating": partner.rating or 0.0,
+        "review_count": partner.review_count or 0,
+        "total_trips": partner.total_trips or 0,
+        "acceptance_rate": partner.acceptance_rate or 0.0,
+        "cancellation_rate": partner.cancellation_rate or 0.0,
+        "avg_delivery_time": partner.avg_delivery_time or 0.0,
+        "today_earnings": partner.today_earnings or 0.0,
+        "floating_cash": partner.floating_cash or 0.0,
+        "payout_frequency": partner.payout_frequency,
+    }
+    return data
+
+
+@router.put('/profile')
+async def update_profile(
+    payload: ProfileUpdatePayload,
+    user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can edit their profile.")),
+):
+    """Edits that don't need KYC re-verification. Only fields present in the request
+    are changed; the response is the full refreshed profile."""
+    partner = await _partner_for(user)
+    if not partner:
+        return NotFoundError('Delivery partner profile not found')
+    account = await User.get(user['id'])
+    if not account:
+        return NotFoundError('User not found')
+
+    sent = payload.model_dump(exclude_unset=True)
+
+    if sent.get("email") and sent["email"] != account.email:
+        if await User.find_one(User.email == sent["email"]):
+            return ConflictError('This email is already used by another account')
+    for field in ("name", "email", "profile_pic"):
+        if field in sent:
+            setattr(account, field, sent[field])
+    await account.save()
+
+    if "vehicle_model" in sent:
+        partner.vehicle_model = sent["vehicle_model"]
+    if payload.emergency_contact is not None:
+        partner.emergency_contact = payload.emergency_contact
+    await partner.save()
+
+    return await get_profile(user)
 
 
 @router.put('/onboarding/details')

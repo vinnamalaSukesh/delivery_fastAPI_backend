@@ -156,3 +156,6 @@ logs/
 # Temporary files
 tmp/
 temp/
+
+# Celery beat runtime state
+celerybeat-schedule*

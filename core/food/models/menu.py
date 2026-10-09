@@ -1,5 +1,5 @@
 from beanie import Document, Link
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from pymongo import IndexModel, ASCENDING
 from typing import List, Optional
 from enum import Enum
@@ -80,6 +80,14 @@ class MenuItem(SoftDeleteDocument):
     tax_rate : float = 0.0
     rating : float = 0.0
     review_count : int = 0
+
+    @field_validator("variants")
+    @classmethod
+    def variant_names_unique(cls, v):
+        names = [x.name.strip().lower() for x in v]
+        if len(names) != len(set(names)):
+            raise ValueError("Variant names must be unique within a menu item")
+        return v
 
     class Settings:
         name = "menu_items"

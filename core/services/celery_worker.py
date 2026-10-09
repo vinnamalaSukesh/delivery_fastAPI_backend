@@ -12,6 +12,10 @@ OFFER_TIMEOUT_SECONDS = 20
 TOP_N_CANDIDATES = 3
 RADII_KM = (1.0, 2.0, 5.0)
 MAX_ROUNDS = 6  # ~2 minutes of cascading before giving up (logged only, per v1 scope)
+# An accepted order still not picked up after this long counts as abandoned by the partner.
+ABANDON_AFTER_MINUTES = 20
+# True: reset the order to the pool and re-match. False: only record the outcome.
+RETURN_ABANDONED_TO_POOL = True
 
 def get_redis_url():
     """
@@ -69,6 +73,10 @@ celery_app.conf.beat_schedule = {
     "sync-user-segments-every-2-min": {
         "task": "core.services.celery_worker.update_user_coupon_assignments", # Update the path!
         "schedule": 120.0, # 120 seconds = 2 minutes
+    },
+    "abandoned-delivery-check-every-2-min": {
+        "task": "core.services.celery_worker.abandoned_delivery_check_task",
+        "schedule": 120.0,
     },
 }
 celery_app.conf.timezone = 'UTC'
@@ -183,6 +191,7 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
     from ..database import init_db
     from ..common.models.globals import Config
     from ..common.models.order import Order, OrderStatus
+    from ..common.models.delivery_offer import DeliveryOffer, OfferOutcome
     from .redis_service import get_redis_service
     from . import geo_service
     from . import firebase_service
@@ -219,6 +228,12 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
                     )
                 except Exception as e:
                     logger.warning(f"Firebase not available in worker, skipping: {e}")
+
+        # Anything from earlier rounds still unanswered has timed out by now.
+        await DeliveryOffer.find(
+            DeliveryOffer.order_id == order.id,
+            DeliveryOffer.outcome == OfferOutcome.OFFERED,
+        ).update({"$set": {"outcome": OfferOutcome.EXPIRED.value}})
 
         if round_number >= MAX_ROUNDS:
             logger.error(f"No delivery partner found for order {order_id} after {MAX_ROUNDS} rounds")
@@ -304,11 +319,99 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
             if firebase_app:
                 await firebase_service.write_offer(firebase_app, candidate["partner_id"], order_id, payload)
 
+        # Best-effort push so partners whose app is closed still hear about the offer.
+        # Sent once per round to everyone just offered; distance is per-candidate, so
+        # use the nearest one's for the shared message.
+        from . import push_service
+        await push_service.notify_offer(
+            partner_ids,
+            order_id=order_id,
+            restaurant_name=restaurant.name,
+            payout_amount=payout_amount,
+            distance_km=min((c["distance_km"] for c in candidates), default=None),
+            timeout_seconds=OFFER_TIMEOUT_SECONDS,
+        )
+
         await geo_service.record_offered_partners(
             redis, order_id, partner_ids, ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
         )
+        offered_at = datetime.now(timezone.utc)
+        await DeliveryOffer.insert_many([
+            DeliveryOffer(
+                order_id=order.id,
+                partner_id=PydanticObjectId(c["partner_id"]),
+                round_number=round_number,
+                distance_km=c["distance_km"],
+                payout=payout_amount,
+                offered_at=offered_at,
+            )
+            for c in candidates
+        ])
         process_delivery_assignment_task.apply_async(
             args=[order_id, round_number + 1], countdown=OFFER_TIMEOUT_SECONDS,
         )
+    finally:
+        await redis.close()
+
+
+@celery_app.task(name="core.services.celery_worker.abandoned_delivery_check_task")
+def abandoned_delivery_check_task():
+    asyncio.run(_abandoned_delivery_check())
+
+
+async def _abandoned_delivery_check():
+    """Finds orders a partner accepted but never picked up within ABANDON_AFTER_MINUTES,
+    records the offer as abandoned and (optionally) returns the order to the pool."""
+    from ..database import init_db
+    from ..common.models.globals import Config
+    from ..common.models.order import Order, OrderStatus, StatusUpdate
+    from ..common.models.delivery_offer import DeliveryOffer, OfferOutcome
+    from ..common.models.delivery_partner import DeliveryPartner
+    from .redis_service import get_redis_service
+    from . import geo_service
+
+    await init_db()
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=ABANDON_AFTER_MINUTES)
+    stale = await Order.find(
+        Order.status == OrderStatus.DRIVER_ASSIGNED,
+        Order.updated_at < cutoff,
+        fetch_links=False,
+    ).to_list()
+    if not stale:
+        return
+
+    config = await Config.get_instance()
+    redis = get_redis_service(config).create_client()
+    try:
+        for order in stale:
+            if not order.delivery_partner:
+                continue
+            # order.delivery_partner points at a DeliveryPartner doc; offers, Redis and
+            # Firebase are all keyed by the partner's User id.
+            partner_doc = await DeliveryPartner.get(order.delivery_partner.ref.id)
+            if not partner_doc:
+                continue
+            partner_id = partner_doc.user.ref.id
+            now = datetime.now(timezone.utc)
+            await DeliveryOffer.find(
+                DeliveryOffer.order_id == order.id,
+                DeliveryOffer.partner_id == partner_id,
+                DeliveryOffer.outcome == OfferOutcome.ACCEPTED,
+            ).update({"$set": {"outcome": OfferOutcome.ABANDONED_AFTER_ACCEPT.value, "responded_at": now}})
+            logger.warning(f"Order {order.id} abandoned by partner {partner_id} after accepting")
+            if not RETURN_ABANDONED_TO_POOL:
+                continue
+
+            order.status = OrderStatus.READY_FOR_PICKUP
+            order.delivery_partner = None
+            order.updated_at = now
+            order.update_status.append(StatusUpdate(status=OrderStatus.READY_FOR_PICKUP, timestamp=now))
+            await order.save()
+            await geo_service.mark_online(redis, str(partner_id))
+            # Keep this partner out of the next offer round for the same order.
+            await geo_service.record_offered_partners(
+                redis, str(order.id), [str(partner_id)], ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
+            )
+            process_delivery_assignment_task.delay(str(order.id), round_number=0)
     finally:
         await redis.close()

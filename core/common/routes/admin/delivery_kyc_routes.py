@@ -9,6 +9,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, Request
 from ...models.auth import DeliveryPartner, OnboardingStatus, Region, Role, User
 from ...models.bank import BankDetails
+from ...models.delivery_offer import DeliveryOffer, OfferOutcome
 from ...schemas.delivery_onboarding import ReassignPayload, RejectPayload, ResubmissionPayload, SuspendPayload
 from ....services.http import *
 from ....services.audit import log_admin_action
@@ -102,6 +103,45 @@ async def get_partner_application(partner_id: str, user=Depends(reviewer)):
     data["expired_fields"] = onboarding_service.expired_fields(partner)
     data["bank"] = None if not bank else bank.model_dump(mode="json", exclude={"verified_by", "id"})
     return data
+
+
+@router.get('/delivery-partners/{partner_id}/offer-stats')
+async def get_partner_offer_stats(partner_id: str, user=Depends(reviewer)):
+    """How a partner responds to offers: counts per outcome plus the derived rates."""
+    partner, err = await _load(partner_id, user)
+    if err:
+        return err
+    rows = await DeliveryOffer.get_pymongo_collection().aggregate([
+        # DeliveryOffer.partner_id holds the User id, not the DeliveryPartner doc id.
+        {"$match": {"partner_id": partner.user.ref.id}},
+        {"$group": {"_id": "$outcome", "count": {"$sum": 1}}},
+    ]).to_list(None)
+    counts = {o.value: 0 for o in OfferOutcome}
+    for row in rows:
+        counts[row["_id"]] = row["count"]
+
+    offered = sum(counts.values())
+    # Everything except an offer still open (or never answered) was a reply to an accepted offer.
+    accepted = (counts["accepted"] + counts["completed"]
+                + counts["cancelled_after_accept"] + counts["abandoned_after_accept"])
+    dropped = counts["cancelled_after_accept"] + counts["abandoned_after_accept"]
+
+    def rate(part: int, whole: int):
+        return round(part / whole * 100, 1) if whole else None
+
+    return {
+        "partner_id": partner_id,
+        "total_offered": offered,
+        "accepted": accepted,
+        "rejected": counts["rejected"],
+        "expired": counts["expired"],
+        "cancelled_after_accept": counts["cancelled_after_accept"],
+        "abandoned_after_accept": counts["abandoned_after_accept"],
+        "completed": counts["completed"],
+        "acceptance_rate": rate(accepted, offered),
+        "after_accept_drop_rate": rate(dropped, accepted),
+        "completion_rate": rate(counts["completed"], accepted),
+    }
 
 
 @router.put('/delivery-partners/{partner_id}/review')

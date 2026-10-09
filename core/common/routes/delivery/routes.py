@@ -20,6 +20,7 @@ from ....services.http import *
 from ....services import geo_service, firebase_service
 from ...models.auth import DeliveryPartner, OnboardingStatus, Role
 from ...models.order import Order, OrderStatus, StatusUpdate
+from ...models.delivery_offer import DeliveryOffer, OfferOutcome
 from ...schemas.delivery import DeliveredConfirmPayload, LocationPingPayload, PartnerStatusUpdatePayload
 
 router = APIRouter()
@@ -151,6 +152,7 @@ async def accept_offer(
             "$set": {
                 "delivery_partner": DBRef("delivery_partners", partner.id),
                 "status": OrderStatus.DRIVER_ASSIGNED.value,
+                "updated_at": now,
             },
             "$push": {"update_status": {"status": OrderStatus.DRIVER_ASSIGNED.value, "timestamp": now}},
         },
@@ -160,6 +162,17 @@ async def accept_offer(
         return ConflictError('This order has already been assigned to another partner')
 
     order = await Order.get(order_id)
+
+    await DeliveryOffer.find(
+        DeliveryOffer.order_id == order.id,
+        DeliveryOffer.partner_id == user['id'],
+        DeliveryOffer.outcome == OfferOutcome.OFFERED,
+    ).update({"$set": {"outcome": OfferOutcome.ACCEPTED.value, "responded_at": now}})
+    # Everyone else still holding an open offer for this order lost the race.
+    await DeliveryOffer.find(
+        DeliveryOffer.order_id == order.id,
+        DeliveryOffer.outcome == OfferOutcome.OFFERED,
+    ).update({"$set": {"outcome": OfferOutcome.EXPIRED.value}})
 
     redis = request.app.state.redis
     partner_id = str(user['id'])
@@ -229,6 +242,12 @@ async def cancel_accepted_delivery(
     order.update_status.append(StatusUpdate(status=OrderStatus.READY_FOR_PICKUP, timestamp=now))
     await order.save()
 
+    await DeliveryOffer.find(
+        DeliveryOffer.order_id == order.id,
+        DeliveryOffer.partner_id == user['id'],
+        DeliveryOffer.outcome == OfferOutcome.ACCEPTED,
+    ).update({"$set": {"outcome": OfferOutcome.CANCELLED_AFTER_ACCEPT.value, "responded_at": now}})
+
     redis = request.app.state.redis
     partner_id = str(user['id'])
     await geo_service.mark_online(redis, partner_id)
@@ -261,6 +280,12 @@ async def reject_offer(
 
     redis = request.app.state.redis
     partner_id = str(user['id'])
+
+    await DeliveryOffer.find(
+        DeliveryOffer.order_id == PydanticObjectId(order_id),
+        DeliveryOffer.partner_id == user['id'],
+        DeliveryOffer.outcome == OfferOutcome.OFFERED,
+    ).update({"$set": {"outcome": OfferOutcome.REJECTED.value, "responded_at": datetime.now(timezone.utc)}})
 
     await geo_service.remove_offered_partner(redis, order_id, partner_id)
     await firebase_service.clear_offer(request.app.state.firebase_app, partner_id, order_id)
@@ -342,6 +367,12 @@ async def mark_delivered(
 
     partner.total_trips = (partner.total_trips or 0) + 1
     await partner.save()
+
+    await DeliveryOffer.find(
+        DeliveryOffer.order_id == order.id,
+        DeliveryOffer.partner_id == user['id'],
+        DeliveryOffer.outcome == OfferOutcome.ACCEPTED,
+    ).update({"$set": {"outcome": OfferOutcome.COMPLETED.value, "responded_at": now}})
 
     redis = request.app.state.redis
     await geo_service.mark_online(redis, str(user['id']))

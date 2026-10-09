@@ -1,7 +1,6 @@
-from fastapi import FastAPI, Header, Depends
+from fastapi import FastAPI, Header
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .database import init_db
 from .services.vectorDB import init_vector_db
@@ -39,12 +38,18 @@ async def lifespan(app: FastAPI):
     # doesn't validate yet).
     await init_db()
 
+    # Chatbot (LLM + Qdrant) is switched off in production until the server has more RAM
+    app.state.chatbot_enabled = not settings.is_production
+
     # 1b. Initialize Qdrant vector DB - optional
-    try:
-        await init_vector_db()
-        print("✅ Qdrant vector DB initialized")
-    except Exception as e:
-        print(f"⚠️  Qdrant vector DB not available, skipping: {e}")
+    if app.state.chatbot_enabled:
+        try:
+            await init_vector_db()
+            print("✅ Qdrant vector DB initialized")
+        except Exception as e:
+            print(f"⚠️  Qdrant vector DB not available, skipping: {e}")
+    else:
+        print("⏸️  Chatbot disabled in production, skipping Qdrant")
 
     # 2. Fetch the latest configuration from the database dynamically
     config = await Config.get_instance()
@@ -71,14 +76,17 @@ async def lifespan(app: FastAPI):
     # 5. Initialize LLM/vision models via the dynamic service (Docker/local or hosted provider) - optional
     app.state.text_model = None
     app.state.image_model = None
-    try:
-        llm_service = get_llm_service(config)
-        app.state.text_model = llm_service.create_text_model()
-        app.state.image_model = llm_service.create_image_model()
-        location = f"external ({config.llm_provider.value})" if config.llm_location == ServerLocation.EXTERNAL else "Docker/local"
-        print(f"✅ LLM models initialized via {location}")
-    except Exception as e:
-        print(f"⚠️  LLM models not available, skipping: {e}")
+    if app.state.chatbot_enabled:
+        try:
+            llm_service = get_llm_service(config)
+            app.state.text_model = llm_service.create_text_model()
+            app.state.image_model = llm_service.create_image_model()
+            location = f"external ({config.llm_provider.value})" if config.llm_location == ServerLocation.EXTERNAL else "Docker/local"
+            print(f"✅ LLM models initialized via {location}")
+        except Exception as e:
+            print(f"⚠️  LLM models not available, skipping: {e}")
+    else:
+        print("⏸️  Chatbot disabled in production, skipping LLM models")
 
     # 5b. Email service - no safe zero-config default exists (unlike Ollama/Minio for LLM/storage),
     # so a fresh install with no provider configured yet must still boot cleanly. Optional.

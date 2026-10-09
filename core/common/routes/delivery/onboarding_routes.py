@@ -8,7 +8,7 @@ from bson import DBRef
 from fastapi import APIRouter, Depends
 from ...models.auth import DeliveryPartner, OnboardingStatus, Region, Role, User
 from ...models.bank import BankDetails
-from ...schemas.delivery_onboarding import OnboardingBankPayload, OnboardingDetailsPayload, ProfileUpdatePayload
+from ...schemas.delivery_onboarding import OnboardingBankPayload, OnboardingDetailsPayload, ProfileUpdatePayload, PushTokenPayload
 from ....services.auth_dependencies import require_role
 from ....services.http import *
 from ....services import onboarding_service, payout_service
@@ -129,6 +129,37 @@ async def update_profile(
     await partner.save()
 
     return await get_profile(user)
+
+
+@router.put('/push-token')
+async def register_push_token(
+    payload: PushTokenPayload,
+    user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can register for notifications.")),
+):
+    """Called by the app after login with this device's Expo push token. One token per
+    partner: logging in on a new phone replaces the old one, and a token that
+    moves to a different partner (shared phone) is taken off the previous one."""
+    partner = await _partner_for(user)
+    if not partner:
+        return NotFoundError('Delivery partner profile not found')
+
+    await DeliveryPartner.find(
+        {"push_token": payload.token, "_id": {"$ne": partner.id}}
+    ).update_many({"$set": {"push_token": None}})
+    partner.push_token = payload.token
+    await partner.save()
+    return {"message": "Push token saved"}
+
+
+@router.delete('/push-token')
+async def clear_push_token(user=Depends(require_role(Role.DELIVERY_PERSON, message="Only delivery partners can manage notifications."))):
+    """Called on logout so this phone stops receiving the previous rider's offers."""
+    partner = await _partner_for(user)
+    if not partner:
+        return NotFoundError('Delivery partner profile not found')
+    partner.push_token = None
+    await partner.save()
+    return {"message": "Push token cleared"}
 
 
 @router.put('/onboarding/details')

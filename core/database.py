@@ -14,6 +14,7 @@ from .common.models.address import *
 from .common.models.review import *
 from .common.models.coupons import *
 from .common.models.audit_log import *
+from .common.models.delivery_offer import *
 from logging import getLogger
 
 logger = getLogger(__name__)
@@ -23,7 +24,7 @@ MODELS = [User, Config, Region, BankDetails, Address,
          Restaurant, StaffRoles, DeliveryPartner,
          GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
          Cart, Order, TableReservation, PaymentTransaction, Review, ItemRating,
-         Coupon, GiftCard, Transaction, Wallet, AuditLog
+         Coupon, GiftCard, Transaction, Wallet, AuditLog, DeliveryOffer
         ]
 
 async def init_db():

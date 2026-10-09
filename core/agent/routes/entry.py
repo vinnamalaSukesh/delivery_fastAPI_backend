@@ -65,6 +65,12 @@ async def init_chat_graph():
 @router.post("/chat", response_model=ChatResponse)
 async def chat_with_agent(request: Request, payload: ChatRequest, user = Depends(getCurrentUserId)):
     thread_id = payload.thread_id or str(uuid.uuid4())
+    if not request.app.state.chatbot_enabled:
+        return ChatResponse(
+            intent="discovery",
+            reply="The chatbot is temporarily paused because the server doesn't have enough memory to run it right now. Please try again later.",
+            thread_id=thread_id,
+        )
     if not payload.prompt.strip() and not payload.image:
         return ChatResponse(
             intent="discovery",

@@ -145,6 +145,18 @@ class ProfileUpdatePayload(BaseModel):
         return v
 
 
+class PushTokenPayload(BaseModel):
+    token: str
+
+    @field_validator("token")
+    @classmethod
+    def _expo_token(cls, v):
+        v = v.strip()
+        if not re.fullmatch(r"Expo(nent)?PushToken\[[^\]\s]+\]", v):
+            raise ValueError("Not a valid Expo push token.")
+        return v
+
+
 class SuspendPayload(BaseModel):
     reason: str
 

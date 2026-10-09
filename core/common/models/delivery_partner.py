@@ -73,6 +73,9 @@ class DeliveryPartner(Document):
     current_loc: Optional[List[float]] = None
     availability: Optional[bool] = True
     battery: Optional[int] = 100
+    # Expo push token of the device the partner is logged in on; offers are pushed
+    # here so they arrive even when the app is closed. Cleared on logout.
+    push_token: Optional[str] = None
     last_login: Optional[datetime] = None
     vehicle_type: str
     vehicle_number: Optional[str] = None

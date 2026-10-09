@@ -26,6 +26,12 @@ async def init_vector_db():
         logger.error(f"❌ Qdrant initialization failed: {e}")
         raise e
 
+async def close_vector_db():
+    global client
+    if client is not None:
+        await client.close()
+        client = None
+
 def get_vector_client() -> AsyncQdrantClient:
     global client
     if client is None:

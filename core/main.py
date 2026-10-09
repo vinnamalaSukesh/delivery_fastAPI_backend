@@ -2,8 +2,8 @@ from fastapi import FastAPI, Header
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
-from .database import init_db
-from .services.vectorDB import init_vector_db
+from .database import init_db, close_db
+from .services.vectorDB import init_vector_db, close_vector_db
 from .router import router
 import httpx
 from contextlib import asynccontextmanager
@@ -120,10 +120,27 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        if app.state.redis:
-            await app.state.redis.close()
-        await app.state.http_client.aclose()
-        print("Application shutdown: Redis and HTTP client closed.")
+        # Close each resource independently so one failure can't skip the rest
+        closers = [
+            ("Redis", app.state.redis.aclose if app.state.redis else None),
+            ("Qdrant", close_vector_db),
+            ("MongoDB", close_db),
+            ("HTTP client", app.state.http_client.aclose),
+        ]
+        for name, closer in closers:
+            if closer is None:
+                continue
+            try:
+                await closer()
+            except Exception as e:
+                print(f"⚠️  Failed to close {name}: {e}")
+
+        if app.state.firebase_app:
+            try:
+                firebase_admin.delete_app(app.state.firebase_app)
+            except Exception as e:
+                print(f"⚠️  Failed to close Firebase: {e}")
+        print("Application shutdown: all resources closed.")
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)

@@ -1,5 +1,37 @@
 {
     "login_success": "تم تسجيل الدخول بنجاح",
     "user_not_found": "المستخدم غير موجود",
-    "welcome_msg": "مرحبًا {{name}}، مرحبًا بعودتك!"
+    "welcome_msg": "مرحبًا {{name}}، مرحبًا بعودتك!",
+
+    "errors.unauthorized_access": "وصول غير مصرح به",
+    "errors.invalid_access_token": "رمز الوصول غير صالح.",
+    "errors.not_authorized_update_user": "غير مصرح لك بتحديث معلومات هذا المستخدم.",
+    "errors.login_required_language": "يجب تسجيل الدخول لتحديث تفضيل اللغة.",
+    "errors.language_not_enabled": "اللغة \"{{language}}\" غير مفعّلة على هذه المنصة.",
+    "errors.user_not_found": "المستخدم غير موجود.",
+    "errors.otp_not_found": "لم يتم العثور على رمز التحقق لرقم الهاتف المحدد.",
+    "errors.otp_mismatch": "رمز التحقق غير مطابق.",
+    "errors.restaurant_not_found": "المطعم غير موجود.",
+    "errors.not_authorized_add_staff": "غير مصرح لك بإضافة موظفين.",
+    "errors.not_authorized_add_staff_restaurant": "غير مصرح لك بإضافة موظفين إلى هذا المطعم.",
+    "errors.not_authorized_remove_staff": "غير مصرح لك بإزالة موظفين.",
+    "errors.not_authorized_remove_staff_restaurant": "غير مصرح لك بإزالة موظفين من هذا المطعم.",
+    "errors.staff_already_member": "المستخدم موظف بالفعل في هذا المطعم.",
+    "errors.staff_role_not_found": "دور الموظف غير موجود.",
+
+    "success.customer_updated": "تم تحديث معلومات العميل بنجاح.",
+    "success.otp_sent": "تم إرسال رمز التحقق بنجاح.",
+    "success.otp_verified": "تم التحقق من الرمز بنجاح.",
+    "success.staff_added": "تمت إضافة الموظف بنجاح.",
+    "success.staff_removed": "تمت إزالة الموظف بنجاح.",
+
+    "validation.missing": "هذا الحقل مطلوب.",
+    "validation.string_type": "يجب أن يكون نصًا.",
+    "validation.int_parsing": "يجب أن يكون عددًا صحيحًا.",
+    "validation.float_parsing": "يجب أن يكون رقمًا.",
+    "validation.bool_parsing": "يجب أن يكون صحيحًا أو خطأ.",
+    "validation.json_invalid": "نص الطلب غير صالح.",
+    "validation.value_error": "قيمة غير صالحة.",
+    "validation.string_too_short": "يجب ألا يقل عن {{min_length}} أحرف.",
+    "validation.string_too_long": "يجب ألا يزيد عن {{max_length}} حرفًا."
 }

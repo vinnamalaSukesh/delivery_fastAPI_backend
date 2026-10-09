@@ -4,6 +4,8 @@ from jose import jwt, JWTError
 from datetime import datetime, timedelta, timezone
 from ..config import settings
 from ..common.models.auth import User
+from ..utils import translator
+from .i18n import current_lang
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
@@ -79,4 +81,7 @@ async def getCurrentUserId(request: Request):
     if not payload:
         return None
     user = await User.get(PydanticObjectId(payload.get("id"))) if payload else None
+    # No Accept-Language header: fall back to the language the user saved on their profile
+    if user and not getattr(request.state, "lang_from_header", False) and user.language in translator.translations:
+        current_lang.set(user.language)
     return { "id": PydanticObjectId(payload.get("id")), "roles": payload.get("roles"), "email": user.email, "phone": user.phone, "name": user.name } if user else None

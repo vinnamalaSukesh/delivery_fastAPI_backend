@@ -1,5 +1,37 @@
 {
   "login_success": "Inicio de sesión exitoso",
   "user_not_found": "No se encontró ningún usuario con este correo electrónico",
-  "welcome_msg": "Hola {{name}}, ¡bienvenido de nuevo!"
+  "welcome_msg": "Hola {{name}}, ¡bienvenido de nuevo!",
+
+  "errors.unauthorized_access": "Acceso no autorizado",
+  "errors.invalid_access_token": "Token de acceso no válido.",
+  "errors.not_authorized_update_user": "No tienes autorización para actualizar la información de este usuario.",
+  "errors.login_required_language": "Debes iniciar sesión para actualizar tu preferencia de idioma.",
+  "errors.language_not_enabled": "El idioma \"{{language}}\" no está habilitado en esta plataforma.",
+  "errors.user_not_found": "Usuario no encontrado.",
+  "errors.otp_not_found": "No se encontró el OTP para el número de teléfono indicado.",
+  "errors.otp_mismatch": "El OTP no coincide.",
+  "errors.restaurant_not_found": "Restaurante no encontrado.",
+  "errors.not_authorized_add_staff": "No tienes autorización para añadir miembros del personal.",
+  "errors.not_authorized_add_staff_restaurant": "No tienes autorización para añadir miembros del personal a este restaurante.",
+  "errors.not_authorized_remove_staff": "No tienes autorización para eliminar miembros del personal.",
+  "errors.not_authorized_remove_staff_restaurant": "No tienes autorización para eliminar miembros del personal de este restaurante.",
+  "errors.staff_already_member": "El usuario ya es miembro del personal de este restaurante.",
+  "errors.staff_role_not_found": "Rol de personal no encontrado.",
+
+  "success.customer_updated": "Información del cliente actualizada correctamente.",
+  "success.otp_sent": "OTP enviado correctamente.",
+  "success.otp_verified": "OTP verificado correctamente.",
+  "success.staff_added": "Miembro del personal añadido correctamente.",
+  "success.staff_removed": "Miembro del personal eliminado correctamente.",
+
+  "validation.missing": "Este campo es obligatorio.",
+  "validation.string_type": "Debe ser texto.",
+  "validation.int_parsing": "Debe ser un número entero.",
+  "validation.float_parsing": "Debe ser un número.",
+  "validation.bool_parsing": "Debe ser verdadero o falso.",
+  "validation.json_invalid": "Cuerpo de la solicitud no válido.",
+  "validation.value_error": "Valor no válido.",
+  "validation.string_too_short": "Debe tener al menos {{min_length}} caracteres.",
+  "validation.string_too_long": "Debe tener como máximo {{max_length}} caracteres."
 }

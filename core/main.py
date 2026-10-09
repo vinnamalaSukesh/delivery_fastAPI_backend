@@ -1,5 +1,9 @@
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel
+from .services.i18n import current_lang, parse_accept_language, t, translate_validation_error, DEFAULT_LANG
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import init_db, close_db
@@ -24,9 +28,7 @@ from .services.celery_worker import celery_app
 logger = logging.getLogger(__name__)
 
 def get_lang(accept_language: Optional[str] = Header(None)):
-    if not accept_language:
-        return "ar"
-    return accept_language.split(",")[0][:2]
+    return parse_accept_language(accept_language) or DEFAULT_LANG
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -152,6 +154,30 @@ app.add_middleware(
     allow_methods=settings.allow_methods, 
     allow_headers=["*"]
     )
+
+@app.middleware("http")
+async def language_middleware(request: Request, call_next):
+    # Language for this request's responses; getCurrentUserId falls back to the user's
+    # saved language when the client sends no (supported) Accept-Language header.
+    lang = parse_accept_language(request.headers.get("accept-language"))
+    request.state.lang_from_header = lang is not None
+    current_lang.set(lang or DEFAULT_LANG)
+    return await call_next(request)
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    detail = t(exc.detail) if isinstance(exc.detail, str) else exc.detail
+    return JSONResponse(status_code=exc.status_code, content={"detail": detail}, headers=exc.headers)
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    errors = [
+        {"loc": list(err["loc"]), "type": err["type"], "msg": translate_validation_error(err)}
+        for err in exc.errors()
+    ]
+    # `detail` is a single readable string (like every other error); `errors` keeps the per-field list
+    detail = "; ".join(f"{e['loc'][-1]}: {e['msg']}" if e["loc"] else e["msg"] for e in errors)
+    return JSONResponse(status_code=422, content={"detail": detail, "errors": errors})
 
 counter = 0
 

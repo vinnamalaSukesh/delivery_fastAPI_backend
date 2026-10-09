@@ -1,5 +1,37 @@
 {
   "login_success": "Logged in successfully",
   "user_not_found": "No user found with this email",
-  "welcome_msg": "Hello {{name}}, welcome back!"
+  "welcome_msg": "Hello {{name}}, welcome back!",
+
+  "errors.unauthorized_access": "Unauthorized Access",
+  "errors.invalid_access_token": "Invalid access token.",
+  "errors.not_authorized_update_user": "You are not authorized to update this user information.",
+  "errors.login_required_language": "You must be logged in to update your language preference.",
+  "errors.language_not_enabled": "Language \"{{language}}\" is not enabled on this platform.",
+  "errors.user_not_found": "User not found.",
+  "errors.otp_not_found": "OTP not found for the specified phone number.",
+  "errors.otp_mismatch": "OTP does not match.",
+  "errors.restaurant_not_found": "Restaurant not found.",
+  "errors.not_authorized_add_staff": "You are not authorized to add staff members.",
+  "errors.not_authorized_add_staff_restaurant": "You are not authorized to add staff members to this restaurant.",
+  "errors.not_authorized_remove_staff": "You are not authorized to remove staff members.",
+  "errors.not_authorized_remove_staff_restaurant": "You are not authorized to remove staff members from this restaurant.",
+  "errors.staff_already_member": "User is already a staff member of this restaurant.",
+  "errors.staff_role_not_found": "Staff role not found.",
+
+  "success.customer_updated": "Customer information updated successfully.",
+  "success.otp_sent": "OTP sent successfully.",
+  "success.otp_verified": "OTP verified successfully.",
+  "success.staff_added": "Staff member added successfully.",
+  "success.staff_removed": "Staff member removed successfully.",
+
+  "validation.missing": "This field is required.",
+  "validation.string_type": "Must be text.",
+  "validation.int_parsing": "Must be a whole number.",
+  "validation.float_parsing": "Must be a number.",
+  "validation.bool_parsing": "Must be true or false.",
+  "validation.json_invalid": "Invalid request body.",
+  "validation.value_error": "Invalid value.",
+  "validation.string_too_short": "Must be at least {{min_length}} characters.",
+  "validation.string_too_long": "Must be at most {{max_length}} characters."
 }

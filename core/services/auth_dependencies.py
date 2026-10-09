@@ -2,7 +2,7 @@ from fastapi import Depends, HTTPException
 from .jwt import getCurrentUserId
 
 
-def require_role(*allowed_roles: str, message: str = "Unauthorized Access"):
+def require_role(*allowed_roles: str, message: str = "errors.unauthorized_access"):
     """Route dependency that gates access to the given roles.
 
     Usage: `user = Depends(require_role(Role.ADMIN))`. Raises 401 the same

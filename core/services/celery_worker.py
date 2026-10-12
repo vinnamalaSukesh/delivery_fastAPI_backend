@@ -17,25 +17,38 @@ ABANDON_AFTER_MINUTES = 20
 # True: reset the order to the pool and re-match. False: only record the outcome.
 RETURN_ABANDONED_TO_POOL = True
 
-def get_redis_url():
-    """
-    Get Redis URL with priority:
-    1. CELERY_BROKER_URL environment variable (for Docker/custom setups)
-    2. Individual Redis config from environment (for localhost setup)
-    3. Default localhost
-    """
-    # Check if explicit broker URL is set (Docker or external)
-    if settings.celery_broker_url:
-        return settings.celery_broker_url
-    
-    # Build from individual components (localhost setup)
-    protocol = "rediss" if settings.redis_ssl else "redis"
+DEFAULT_BROKER_URL = "redis://localhost:6379/0"
 
-    if settings.redis_password:
-        auth = f"{settings.redis_username}:{settings.redis_password}" if settings.redis_username else f":{settings.redis_password}"
-        return f"{protocol}://{auth}@{settings.redis_host}:{settings.redis_port}/0"
-    else:
-        return f"{protocol}://{settings.redis_host}:{settings.redis_port}/0"
+def get_redis_url() -> str:
+    """
+    Broker URL for the worker/beat process, resolved once at import time from the DB Config
+    (same document and same logic the API server uses, via get_celery_service). This runs
+    before any event loop or Beanie init exists, so it reads the document with a short
+    synchronous pymongo call. Changes made in the admin panel need a worker restart.
+    """
+    from pymongo import MongoClient
+    from ..common.models.globals import Config, DEV_CONFIG_ID
+    from .celery_service import get_celery_service
+
+    mongo = None
+    try:
+        mongo = MongoClient(settings.database_url, serverSelectionTimeoutMS=5000)
+        doc = mongo[settings.database_name][Config.__name__].find_one({"_id": Config.config_id()})
+        if doc is None:
+            # Same first-boot fallback as Config.get_fresh(): a new environment inherits dev's config
+            doc = mongo[settings.database_name][Config.__name__].find_one({"_id": DEV_CONFIG_ID})
+        if doc is None:
+            raise LookupError("Config document not found")
+        # model_construct, not model_validate: Beanie isn't initialised in this process yet, and
+        # building a Document normally raises CollectionWasNotInitialized. Defaults still apply.
+        config = Config.model_construct(**{k: v for k, v in doc.items() if k != "_id"})
+        return get_celery_service(config).get_broker_url()
+    except Exception as e:
+        logger.warning(f"Could not resolve Celery broker from DB Config, using {DEFAULT_BROKER_URL}: {e}")
+        return DEFAULT_BROKER_URL
+    finally:
+        if mongo is not None:
+            mongo.close()
 
 REDIS_URL = get_redis_url()
 celery_app = Celery("worker", broker=REDIS_URL, backend=REDIS_URL)

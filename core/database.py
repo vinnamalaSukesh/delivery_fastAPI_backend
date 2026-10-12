@@ -41,7 +41,6 @@ async def init_db():
             retryReads=True,
             # Use primaryPreferred to allow reading from secondary if primary is down
             readPreference='primaryPreferred',
-            appName=settings.app_name 
         )
 
         # Test connection with a more lenient ping

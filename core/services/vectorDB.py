@@ -1,23 +1,26 @@
 from qdrant_client import AsyncQdrantClient
-from ..config import settings
+from ..common.models.globals import Config
 from logging import getLogger
 
 logger = getLogger(__name__)
 
 client: AsyncQdrantClient | None = None
 
-async def init_vector_db():
+def build_vector_client(config: Config, **kwargs) -> AsyncQdrantClient:
+    return AsyncQdrantClient(
+        host=config.vector_db_host,
+        port=config.vector_db_port,
+        grpc_port=config.vector_db_grpc_port,
+        api_key=config.vector_db_api_key or None,
+        https=config.vector_db_https,
+        prefer_grpc=config.vector_db_prefer_grpc,
+        **kwargs,
+    )
+
+async def init_vector_db(config: Config):
     global client
     try:
-        client = AsyncQdrantClient(
-            host=settings.vector_db_host,
-            port=settings.vector_db_port,
-            grpc_port=settings.vector_db_grpc_port,
-            api_key=settings.vector_db_api_key or None,
-            https=settings.vector_db_https,
-            prefer_grpc=settings.vector_db_prefer_grpc,
-            timeout=5,
-        )
+        client = build_vector_client(config, timeout=5)
 
         logger.info("🔄 Attempting to connect to Qdrant...")
         await client.get_collections()
@@ -33,14 +36,6 @@ async def close_vector_db():
         client = None
 
 def get_vector_client() -> AsyncQdrantClient:
-    global client
     if client is None:
-        client = AsyncQdrantClient(
-            host=settings.vector_db_host,
-            port=settings.vector_db_port,
-            grpc_port=settings.vector_db_grpc_port,
-            api_key=settings.vector_db_api_key or None,
-            https=settings.vector_db_https,
-            prefer_grpc=settings.vector_db_prefer_grpc,
-        )
+        raise RuntimeError("Vector DB is not initialised (chatbot disabled or Qdrant unreachable at startup)")
     return client

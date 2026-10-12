@@ -8,7 +8,7 @@ router = APIRouter()
 
 @router.put("/config")
 async def update_config(updated_config: Config, user=Depends(require_role(Role.SUPER_ADMIN, message="Only super admins can update config."))):
-    config = await Config.get_instance()
+    config = await Config.get_fresh()
 
     # Only apply fields the client actually sent. `Config` gives every field a default,
     # so a partial payload (stale frontend cache, a race with the initial GET, a future
@@ -18,6 +18,7 @@ async def update_config(updated_config: Config, user=Depends(require_role(Role.S
         setattr(config, field, value)
 
     await config.save()
+    await Config.cache_write(config)
     await log_admin_action(
         user, action="config.update", entity_type="config", entity_id=config.id,
         description="Updated global platform configuration"

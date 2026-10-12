@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from ..common.models.globals import Config, ServerLocation
-from ..config import settings
+from .redis_url import build_redis_url
 
 
 class CeleryBrokerService(ABC):
@@ -21,20 +21,16 @@ class CeleryBrokerService(ABC):
 
 
 class DockerCeleryService(CeleryBrokerService):
-    """Celery using the Docker Redis broker — reads from environment settings."""
+    """Celery using the Docker/local Redis as broker — reads the Redis connection from the DB Config."""
+
+    def __init__(self, config: Config):
+        self.config = config
 
     def get_broker_url(self) -> str:
-        if settings.celery_broker_url:
-            return settings.celery_broker_url
-        protocol = "rediss" if settings.redis_ssl else "redis"
-        if settings.redis_password:
-            auth = f"{settings.redis_username}:{settings.redis_password}" if settings.redis_username else f":{settings.redis_password}"
-            return f"{protocol}://{auth}@{settings.redis_host}:{settings.redis_port}/0"
-        return f"{protocol}://{settings.redis_host}:{settings.redis_port}/0"
+        c = self.config
+        return build_redis_url(c.redis_host, c.redis_port, c.redis_password, c.redis_username, c.redis_ssl)
 
     def get_backend_url(self) -> str:
-        if settings.celery_result_backend:
-            return settings.celery_result_backend
         return self.get_broker_url()
 
 
@@ -57,7 +53,7 @@ class ExternalCeleryService(CeleryBrokerService):
 def get_celery_service(config: Config) -> CeleryBrokerService:
     """Factory — returns the correct CeleryBrokerService based on admin config."""
     if config.celery_location == ServerLocation.DOCKER:
-        return DockerCeleryService()
+        return DockerCeleryService(config)
     elif config.celery_location == ServerLocation.EXTERNAL:
         if not config.celery_broker_url:
             raise ValueError("celery_broker_url must be set when celery_location is EXTERNAL")

@@ -1,10 +1,13 @@
 from beanie import Document, Link
 from pydantic import BaseModel, Field
 from enum import Enum
-from typing import Optional, List
+from typing import Any, ClassVar, Optional, List
+from logging import getLogger
 from ...food.models.menu import MenuCategories, SpiceLevel
 from .soft_delete import SoftDeleteDocument
 from ...config import settings
+
+logger = getLogger(__name__)
 
 DEV_CONFIG_ID = "global_config"
 PROD_CONFIG_ID = "global_config_prod"
@@ -98,6 +101,17 @@ class RedisConfig(BaseModel):
 class CeleryConfig(BaseModel):
     celery_location: ServerLocation = ServerLocation.DOCKER
     celery_broker_url: Optional[str] = None  # Full broker URL for external (e.g. rediss://:pass@host:6380/0)
+
+
+class VectorDBConfig(BaseModel):
+    """Qdrant vector DB connection. Change from the admin panel; takes effect on next server restart."""
+
+    vector_db_host: str = "localhost"
+    vector_db_port: int = 6333
+    vector_db_grpc_port: int = 6334
+    vector_db_api_key: Optional[str] = None
+    vector_db_https: bool = False
+    vector_db_prefer_grpc: bool = False
 
 
 class LLMConfig(BaseModel):
@@ -221,6 +235,7 @@ class Config(
     PaymentConfig,
     RedisConfig,
     CeleryConfig,
+    VectorDBConfig,
     LLMConfig,
     FileStorageConfig,
     EmailConfig,
@@ -237,8 +252,48 @@ class Config(
         # its own document, so changing its Redis/Celery/storage settings never touches dev's.
         return PROD_CONFIG_ID if settings.is_production else DEV_CONFIG_ID
 
+    # Redis client used as a read-through cache for the config document. Set once at startup
+    # (main.py) after Redis connects. None means every read goes straight to the DB.
+    cache_client: ClassVar[Optional[Any]] = None
+    cache_ttl_seconds: ClassVar[int] = 3600  # safety net only; update.py refreshes the cache on every save
+
+    @classmethod
+    def set_cache(cls, client: Optional[Any]) -> None:
+        cls.cache_client = client
+
+    @classmethod
+    def cache_key(cls) -> str:
+        return f"config:{cls.config_id()}"
+
+    @classmethod
+    async def cache_write(cls, config: "Config") -> None:
+        if cls.cache_client is None:
+            return
+        try:
+            await cls.cache_client.set(
+                cls.cache_key(), config.model_dump_json(by_alias=True), ex=cls.cache_ttl_seconds
+            )
+        except Exception as e:
+            logger.warning(f"Config cache write failed, reads will fall back to the DB: {e}")
+
     @classmethod
     async def get_instance(cls) -> "Config":
+        """Cached read - used by almost every caller. Falls back to the DB if Redis is
+        unavailable or the key is missing/expired, and repopulates the cache."""
+        if cls.cache_client is not None:
+            try:
+                cached = await cls.cache_client.get(cls.cache_key())
+                if cached:
+                    return cls.model_validate_json(cached)
+            except Exception as e:
+                logger.warning(f"Config cache read failed, falling back to the DB: {e}")
+        config = await cls.get_fresh()
+        await cls.cache_write(config)
+        return config
+
+    @classmethod
+    async def get_fresh(cls) -> "Config":
+        """Uncached read straight from the DB. Use before modifying and saving the config."""
         config_id = cls.config_id()
         config = await cls.get(config_id)
         if config:

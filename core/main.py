@@ -43,34 +43,40 @@ async def lifespan(app: FastAPI):
     # Chatbot (LLM + Qdrant) is switched off in production until the server has more RAM
     app.state.chatbot_enabled = not settings.is_production
 
-    # 1b. Initialize Qdrant vector DB - optional
+    # 2. Fetch the configuration straight from the DB. This is the one uncached read; Redis
+    # connection details live in it, so it has to come before Redis.
+    config = await Config.get_fresh()
+
+    # 3. Initialize Redis via the dynamic service (Docker or external cloud) - optional.
+    # On success the config is cached in Redis so later Config.get_instance() calls skip the DB.
+    app.state.redis = None
+    try:
+        redis_service = get_redis_service(config)
+        app.state.redis = redis_service.create_client()
+        await app.state.redis.ping()
+        location = "external cloud" if config.redis_location == ServerLocation.EXTERNAL else "Docker"
+        print(f"✅ Redis initialized via {location} ({redis_service.get_url()})")
+        Config.set_cache(app.state.redis)
+        await Config.cache_write(config)
+        print("✅ Config cached in Redis")
+    except Exception as e:
+        print(f"⚠️  Redis not available, config will be read from the DB: {e}")
+
+    # 3b. Initialize Qdrant vector DB from the config - optional
     if app.state.chatbot_enabled:
         try:
-            await init_vector_db()
+            await init_vector_db(config)
             print("✅ Qdrant vector DB initialized")
         except Exception as e:
             print(f"⚠️  Qdrant vector DB not available, skipping: {e}")
     else:
         print("⏸️  Chatbot disabled in production, skipping Qdrant")
 
-    # 2. Fetch the latest configuration from the database dynamically
-    config = await Config.get_instance()
-
-    # 3. Initialize Redis via the dynamic service (Docker or external cloud) - optional
-    app.state.redis = None
-    try:
-        redis_service = get_redis_service(config)
-        app.state.redis = redis_service.create_client()
-        location = "external cloud" if config.redis_location == ServerLocation.EXTERNAL else "Docker/env"
-        print(f"✅ Redis initialized via {location} ({redis_service.get_url()})")
-    except Exception as e:
-        print(f"⚠️  Redis not available, skipping: {e}")
-
     # 4. Reconfigure Celery producer to use the correct broker (Docker or external cloud) - optional
     try:
         celery_service = get_celery_service(config)
         celery_service.apply_to_app(celery_app)
-        location = "external cloud" if config.celery_location == ServerLocation.EXTERNAL else "Docker/env"
+        location = "external cloud" if config.celery_location == ServerLocation.EXTERNAL else "Docker"
         print(f"✅ Celery broker configured via {location}")
     except Exception as e:
         print(f"⚠️  Celery broker not available, skipping: {e}")

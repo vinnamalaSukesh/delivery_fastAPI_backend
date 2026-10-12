@@ -7,7 +7,7 @@ from ...services.auth_dependencies import require_role
 from ...services.redis_service import get_redis_service
 from ...services.celery_service import get_celery_service
 from ...services.celery_worker import celery_app
-from ...services.vectorDB import get_vector_client
+from ...services.vectorDB import build_vector_client
 
 router = APIRouter(prefix="/system", tags=["System Health"])
 
@@ -22,9 +22,15 @@ async def check_redis(config: Config) -> dict:
         return {"connected": False, "error": str(e)}
 
 
-async def check_qdrant() -> dict:
+async def check_qdrant(config: Config) -> dict:
+    # Fresh client built from the saved config, so the check reflects what the admin just
+    # entered rather than whatever the server booted with.
     try:
-        await get_vector_client().get_collections()
+        client = build_vector_client(config, timeout=5)
+        try:
+            await client.get_collections()
+        finally:
+            await client.close()
         return {"connected": True}
     except Exception as e:
         return {"connected": False, "error": str(e)}
@@ -139,7 +145,7 @@ async def test_connections(
 
     redis_result, qdrant_result, celery_result, email_result, otp_result = await asyncio.gather(
         check_redis(config),
-        check_qdrant(),
+        check_qdrant(config),
         check_celery(config),
         check_email(config),
         check_otp(config),

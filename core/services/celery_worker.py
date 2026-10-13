@@ -144,10 +144,9 @@ async def run_update_logic():
         }
     ]
     
-    # FIX: Use get_pymongo_collection()
-    # In Beanie/Motor, .aggregate() is NOT awaited, but .to_list() IS.
+    # PyMongo's async collection: .aggregate() is a coroutine returning the cursor.
     collection = Order.get_pymongo_collection()
-    cursor = collection.aggregate(pipeline)
+    cursor = await collection.aggregate(pipeline)
     order_stats = await cursor.to_list(length=None)
     
     stats_map = {str(stat["_id"]): stat for stat in order_stats}

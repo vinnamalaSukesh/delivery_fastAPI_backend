@@ -71,10 +71,8 @@ async def get_active_order(
                 "address": restaurant.full_address,
             },
             "drop": {
-                # Address.location is stored as [lat, lng], not GeoJSON - see
-                # the matching note in celery_worker.py's offer payload.
-                "lat": drop.location[0] if drop and drop.location else None,
-                "lng": drop.location[1] if drop and drop.location else None,
+                "lat": drop.location.lat if drop and drop.location else None,
+                "lng": drop.location.long if drop and drop.location else None,
                 "address": drop.full_address if drop else None,
             },
             "stage": "out_for_delivery" if order.status == OrderStatus.OUT_FOR_DELIVERY else "assigned",
@@ -197,10 +195,8 @@ async def accept_offer(
         },
         "drop": {
             "address": drop.full_address if drop else None,
-            # Address.location is stored as [lat, lng], not GeoJSON - see the
-            # matching note in celery_worker.py's offer payload.
-            "lat": drop.location[0] if drop and drop.location else None,
-            "lng": drop.location[1] if drop and drop.location else None,
+            "lat": drop.location.lat if drop and drop.location else None,
+            "lng": drop.location.long if drop and drop.location else None,
         },
         "status": "assigned",
         "location": None,

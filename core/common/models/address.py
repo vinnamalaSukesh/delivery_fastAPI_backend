@@ -1,6 +1,7 @@
 from beanie import Link
 from ..models.auth import User
 from .soft_delete import SoftDeleteDocument
+from .store import LocationCoordinates
 
 class Address(SoftDeleteDocument):
     full_address: str
@@ -8,7 +9,7 @@ class Address(SoftDeleteDocument):
     city: str
     state: str
     pincode: str
-    location: list[float]
+    location: LocationCoordinates
     user: Link[User]
     is_default: bool = False
 

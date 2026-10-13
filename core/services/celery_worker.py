@@ -278,7 +278,7 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
 
         drop_address = await order.load_delivery_address()
         drop_location = drop_address.location if drop_address else None
-        drop_lat, drop_lng = (drop_location[0], drop_location[1]) if drop_location else (None, None)
+        drop_lat, drop_lng = (drop_location.lat, drop_location.long) if drop_location else (None, None)
 
         payout_amount = order.delivery_fee
 
@@ -311,8 +311,7 @@ async def _process_delivery_assignment(order_id: str, round_number: int):
             "offered_at": datetime.now(timezone.utc).isoformat(),
             "pickup": {"lat": lat, "lng": lng, "address": restaurant.full_address},
             "drop": {
-                # Address.location is stored as [lat, lng] (matches how user_web's
-                # checkout form and the delivery-address payload build it) - not GeoJSON.
+                # Address.location is a {long, lat} object (same as the restaurant's).
                 "lat": drop_lat,
                 "lng": drop_lng,
                 "address": drop_address.full_address if drop_address else None,

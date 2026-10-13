@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 from ..models.auth import User
+from ..models.store import LocationCoordinates
 from beanie import PydanticObjectId
 
 class AddressPayload(BaseModel):
@@ -8,5 +9,5 @@ class AddressPayload(BaseModel):
     city: str
     state: str
     pincode: str
-    location: list[float]
+    location: LocationCoordinates
     is_default: bool = False

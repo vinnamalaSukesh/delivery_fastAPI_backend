@@ -2,7 +2,7 @@ from beanie import Document, Link
 from enum import Enum
 from typing import List
 from .auth import User
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from .bank import BankDetails
 from typing import Optional
 class VerificationStatus(str, Enum):
@@ -15,8 +15,11 @@ class BusinessType(str, Enum):
     EXTERNAL_MERCHANT = "external_merchant"
 
 class LocationCoordinates(BaseModel):
-    long: float
-    lat: float
+    # Shared by Restaurant and Address. Keep `long` declared BEFORE `lat`: MongoDB's
+    # 2dsphere index reads a two-field embedded document by position (first = longitude,
+    # second = latitude) and ignores the field names, so swapping these breaks geo queries.
+    long: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
 class Store(BaseModel):
     store_code: str
     name: str

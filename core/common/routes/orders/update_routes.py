@@ -5,7 +5,7 @@ from core.common.models.address import Address as AddressDoc
 from ...models.order import Order, OrderStatus, PaymentStatus, OrderItem, OrderType, StatusUpdate
 from ...models.globals import Config, PaymentGateway
 from ...models.coupons import (
-    Wallet, Coupon, DiscountType, Transaction, TransactionType,
+    Wallet, Coupon, CouponType, DiscountType, Transaction, TransactionType,
     TransactionStatus, TransactionTo, TransactionSource, TransactionDestination,
 )
 from ...models.auth import User, Role
@@ -107,6 +107,25 @@ def _compute_coupon_discount(coupon: Coupon, items_price: float, delivery_fee: f
     return round(max(discount, 0.0), 2)
 
 
+def _link_ids(links) -> set:
+    return {l.ref.id for l in (links or [])}
+
+
+def _coupon_not_applicable(coupon: Coupon, user_segments, restaurant_id, category_ids) -> bool:
+    """True when this customer/cart is not eligible for the coupon's targeting.
+
+    Mirrors the filters in GET /coupons so a code the app would never show
+    cannot be redeemed by sending it straight to POST /orders/create.
+    """
+    if coupon.type == CouponType.USER_SPECIFIC:
+        return not (set(coupon.user_segments or []) & set(user_segments or []))
+    if coupon.type == CouponType.RESTAURANT_SPECIFIC:
+        return restaurant_id not in _link_ids(coupon.applicable_restaurants)
+    if coupon.type == CouponType.CATEGORY_SPECIFIC:
+        return not (category_ids & _link_ids(coupon.applicable_item_categories))
+    return False
+
+
 async def _apply_wallet_and_coupon(order_doc: Order, user_id: str):
     """Debit the customer's wallet and increment coupon usage at order placement.
 
@@ -181,6 +200,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
     #    refetch the menu and rebuild the cart).
     # ------------------------------------------------------------------
     items_restaurant_map = {}
+    cart_category_ids = set()
     server_items_price = 0.0
     for item in order.items:
         menu_item = await MenuItem.get_active(item.item)
@@ -241,6 +261,7 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         server_items_price += (unit_price + addon_unit_total) * item.quantity
 
         restaurant_id = menu_item.restaurant.ref.id
+        cart_category_ids.add(menu_item.category.ref.id)
         if restaurant_id not in items_restaurant_map:
             items_restaurant_map[restaurant_id] = []
         items_restaurant_map[restaurant_id].append({
@@ -287,6 +308,19 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         ):
             return ValidationMismatchError(
                 'This coupon is no longer valid.',
+                'COUPON_MISMATCH',
+                {'coupon_code': order.coupon_code},
+            )
+        user_doc = await User.get(PydanticObjectId(user['id']))
+        cart_restaurant_id = next(iter(items_restaurant_map), None)
+        if _coupon_not_applicable(
+            coupon,
+            user_doc.user_segments if user_doc else [],
+            cart_restaurant_id,
+            cart_category_ids,
+        ):
+            return ValidationMismatchError(
+                'This coupon is not applicable to your order.',
                 'COUPON_MISMATCH',
                 {'coupon_code': order.coupon_code},
             )

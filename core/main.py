@@ -27,9 +27,6 @@ from .services.celery_worker import celery_app
 
 logger = logging.getLogger(__name__)
 
-def get_lang(accept_language: Optional[str] = Header(None)):
-    return parse_accept_language(accept_language) or DEFAULT_LANG
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.http_client = httpx.AsyncClient()

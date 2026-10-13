@@ -1,6 +1,7 @@
 import os
 import logging
 from celery import Celery
+from celery.schedules import crontab
 from datetime import datetime, timedelta, timezone
 import asyncio
 from ..config import settings
@@ -83,9 +84,9 @@ def send_gmail_task(email_to: str, subject: str, body_content: str):
     return f"Email sent successfully to {email_to} in {execution_time:.2f} seconds"
 
 celery_app.conf.beat_schedule = {
-    "sync-user-segments-every-2-min": {
-        "task": "core.services.celery_worker.update_user_coupon_assignments", # Update the path!
-        "schedule": 120.0, # 120 seconds = 2 minutes
+    "sync-user-segments-daily": {
+        "task": "core.services.celery_worker.update_user_coupon_assignments",
+        "schedule": crontab(hour=18, minute=30),  # 00:00 IST (the app's timezone is UTC)
     },
     "abandoned-delivery-check-every-2-min": {
         "task": "core.services.celery_worker.abandoned_delivery_check_task",

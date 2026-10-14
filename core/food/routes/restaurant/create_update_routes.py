@@ -1,6 +1,10 @@
 from xml.parsers.expat import model
-from ...models.restaurant import Restaurant, Tables, CommissionHistory
-from ....common.models.store import VerificationStatus
+from typing import Optional
+from beanie.operators import In
+from ...models.restaurant import Restaurant, Tables, CommissionHistory, RestaurantChangeRequest, ChangeRequestStatus
+from ....common.models.store import VerificationStatus, LocationCoordinates
+from ....common.models.staff import StoreType
+from ....services.staff import get_staff_store_ids
 from ....common.models.bank import BankDetails
 from fastapi import APIRouter, Depends, Body
 from ....common.models.auth import User, Role
@@ -141,35 +145,160 @@ async def update_restaurant_status(restaurant_id: str, payload: RestaurantStatus
     )
     return {"message": "Store status updated successfully", "store_id": restaurant_id}
 
+# What a seller may change on their own restaurant, by risk:
+#  - SELLER_FREE_FIELDS: saved immediately.
+#  - SELLER_APPROVAL_FIELDS: queued as a RestaurantChangeRequest; the live value stays
+#    until an admin approves (these affect payouts, compliance and where partners go).
+#  - anything else (status, rating, review_count, commission_rate, franchise_fee,
+#    business_type, region_id, verification fields...) is admin-only and ignored here.
+SELLER_FREE_FIELDS = {
+    'description', 'cuisine_types', 'search_tags', 'is_pure_veg', 'contact_no',
+    'opening_time', 'closing_time', 'operating_days', 'average_prep_time', 'pricing_for_two',
+    'min_order_value', 'packaging_charges', 'is_open', 'cover_image', 'menu_images',
+    'kitchen_images', 'interior_images', 'food_images', 'allow_table_booking', 'allow_take_away',
+}
+SELLER_APPROVAL_FIELDS = {
+    'name', 'full_address', 'landmark', 'city', 'state', 'pincode', 'google_maps_link',
+    'location_coordinates', 'gst_number', 'fssai_number', 'fssai_certificate',
+}
+
+def _forbidden():
+    return api_error(403, "You do not have permission to manage this restaurant")
+
+def _is_restaurant_owner(restaurant: Restaurant, user: dict) -> bool:
+    return restaurant.owner.ref.id == PydanticObjectId(user['id'])
+
+def _plain(value):
+    return value.model_dump() if hasattr(value, 'model_dump') else value
+
 @router.put('/restaurant/{restaurant_id}')
 async def update_restaurant_details(restaurant_id: str, payload: UpdateRestaurantSchema, user=Depends(require_role(Role.SELLER))):
-    print(f'Updating restaurant {restaurant_id} with data: {payload}')
     restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id))
     if not restaurant:
         return NotFoundError("Restaurant not found")
+    if not _is_restaurant_owner(restaurant, user):
+        return _forbidden()
 
-    RESTAURANT_FIELDS = {'name', 'description', 'business_type', 'cuisine_types', 'search_tags', 'is_pure_veg', 'average_prep_time',
-                        'pricing_for_two', 'min_order_value', 'packaging_charges', 'location_coordinates', 'fssai_number',
-                        'fssai_certificate', 'gst_number', 'franchise_fee', 'full_address', 'landmark', 'city', 'state', 'pincode',
-                        'google_maps_link', 'contact_no', 'opening_time', 'closing_time', 'operating_days', 'is_open', 'cover_image',
-                        'menu_images', 'kitchen_images', 'interior_images', 'food_images', 'allow_table_booking', 'allow_take_away',
-                        'status', 'rating', 'review_count'
-                        }
     incoming_updates = payload.model_dump(exclude_unset=True)
     if not incoming_updates:
         return {"message": "No changes detected"}
-    save_restaurant = False
 
-    for key in incoming_updates:
-        if key in RESTAURANT_FIELDS:
-            setattr(restaurant, key, incoming_updates[key])
-            save_restaurant = True
-        
-    if save_restaurant:
-        restaurant.updated_at = datetime.utcnow()
+    now = datetime.now(timezone.utc)
+    saved_fields, pending_fields, ignored_fields = [], {}, []
+    for key, value in incoming_updates.items():
+        if key in SELLER_FREE_FIELDS:
+            setattr(restaurant, key, value)
+            saved_fields.append(key)
+        elif key in SELLER_APPROVAL_FIELDS:
+            # Resending the value already live isn't a change.
+            if value != _plain(getattr(restaurant, key)):
+                pending_fields[key] = value
+        else:
+            ignored_fields.append(key)
+
+    if saved_fields:
+        restaurant.updated_at = now
         await restaurant.save()
 
-    return {"message": "Restaurant details updated successfully", "restaurant_id": str(restaurant.id)}
+    if pending_fields:
+        request = await RestaurantChangeRequest.find_one(
+            RestaurantChangeRequest.restaurant_id == restaurant.id,
+            RestaurantChangeRequest.status == ChangeRequestStatus.PENDING,
+        )
+        if request:
+            request.changes = {**request.changes, **pending_fields}
+            request.requested_by = PydanticObjectId(user['id'])
+            request.updated_at = now
+            await request.save()
+        else:
+            await RestaurantChangeRequest(
+                restaurant_id=restaurant.id,
+                requested_by=PydanticObjectId(user['id']),
+                changes=pending_fields,
+                created_at=now,
+                updated_at=now,
+            ).insert()
+
+    return {
+        "message": "Restaurant details updated successfully" if not pending_fields
+                   else "Saved. Some changes need admin approval before they go live",
+        "restaurant_id": str(restaurant.id),
+        "saved_fields": saved_fields,
+        "pending_approval_fields": list(pending_fields.keys()),
+        "ignored_fields": ignored_fields,
+    }
+
+@router.get('/restaurant/{restaurant_id}/change-request')
+async def get_pending_change_request(restaurant_id: str, user=Depends(require_role(Role.SELLER))):
+    restaurant = await Restaurant.get(PydanticObjectId(restaurant_id))
+    if not restaurant:
+        return NotFoundError("Restaurant not found")
+    if not _is_restaurant_owner(restaurant, user):
+        return _forbidden()
+    request = await RestaurantChangeRequest.find_one(
+        RestaurantChangeRequest.restaurant_id == restaurant.id,
+        RestaurantChangeRequest.status == ChangeRequestStatus.PENDING,
+    )
+    return {"change_request": request.model_dump(mode='json') if request else None}
+
+@router.get('/change-requests')
+async def list_change_requests(status: ChangeRequestStatus = ChangeRequestStatus.PENDING, user=Depends(require_role(Role.ADMIN, Role.SUPER_ADMIN))):
+    requests = await RestaurantChangeRequest.find(RestaurantChangeRequest.status == status).sort("-created_at").to_list()
+    restaurants = {r.id: r for r in await Restaurant.find(In(Restaurant.id, [c.restaurant_id for c in requests])).to_list()}
+    result = []
+    for c in requests:
+        restaurant = restaurants.get(c.restaurant_id)
+        item = c.model_dump(mode='json')
+        item['restaurant_name'] = restaurant.name if restaurant else None
+        # Current values beside the requested ones, so the reviewer sees a diff.
+        item['current'] = {k: _plain(getattr(restaurant, k, None)) for k in c.changes} if restaurant else {}
+        result.append(item)
+    return result
+
+class ChangeRequestReview(BaseModel):
+    remarks: Optional[str] = None
+
+async def _review_change_request(request_id: str, user: dict, approve: bool, remarks: Optional[str]):
+    request = await RestaurantChangeRequest.get(PydanticObjectId(request_id))
+    if not request:
+        return NotFoundError("Change request not found")
+    if request.status != ChangeRequestStatus.PENDING:
+        return ConflictError("This change request has already been reviewed")
+    restaurant = await Restaurant.get(request.restaurant_id)
+    if not restaurant:
+        return NotFoundError("Restaurant not found")
+
+    now = datetime.now(timezone.utc)
+    if approve:
+        for key, value in request.changes.items():
+            if key not in SELLER_APPROVAL_FIELDS:
+                continue  # defence in depth: only ever apply fields in the approval tier
+            setattr(restaurant, key, LocationCoordinates(**value) if key == 'location_coordinates' else value)
+        if 'location_coordinates' in request.changes:
+            restaurant.h3_index = h3.latlng_to_cell(restaurant.location_coordinates.lat, restaurant.location_coordinates.long, 9)
+        restaurant.updated_at = now
+        await restaurant.save()
+
+    request.status = ChangeRequestStatus.APPROVED if approve else ChangeRequestStatus.REJECTED
+    request.reviewed_by = PydanticObjectId(user['id'])
+    request.reviewed_at = now
+    request.remarks = remarks
+    request.updated_at = now
+    await request.save()
+    await log_admin_action(
+        user, action=f"restaurant.change_request.{'approve' if approve else 'reject'}", entity_type="restaurant",
+        entity_id=restaurant.id,
+        description=f"{'Approved' if approve else 'Rejected'} changes to {', '.join(request.changes.keys())} for '{restaurant.name}'"
+    )
+    return {"message": f"Change request {'approved' if approve else 'rejected'}", "request_id": str(request.id)}
+
+@router.put('/change-requests/{request_id}/approve')
+async def approve_change_request(request_id: str, payload: ChangeRequestReview = Body(default=ChangeRequestReview()), user=Depends(require_role(Role.ADMIN, Role.SUPER_ADMIN))):
+    return await _review_change_request(request_id, user, True, payload.remarks)
+
+@router.put('/change-requests/{request_id}/reject')
+async def reject_change_request(request_id: str, payload: ChangeRequestReview = Body(default=ChangeRequestReview()), user=Depends(require_role(Role.ADMIN, Role.SUPER_ADMIN))):
+    return await _review_change_request(request_id, user, False, payload.remarks)
 
 @router.put('/restaurant/{restaurant_id}/commission')
 async def update_restaurant_commission(restaurant_id: str, payload: UpdateCommissionSchema = Body(...), user=Depends(require_role(Role.ADMIN))):
@@ -202,7 +331,14 @@ async def toggle_restaurant_open_status(restaurant_id: str, user=Depends(require
     restaurant = await Restaurant.find_one(Restaurant.id == PydanticObjectId(restaurant_id))
     if not restaurant:
         return NotFoundError("Restaurant not found")
-        
+
+    # Sellers must own it; store managers must be assigned to it.
+    allowed = Role.SELLER in user['roles'] and _is_restaurant_owner(restaurant, user)
+    if not allowed and Role.STORE_MANAGER in user['roles']:
+        allowed = restaurant.id in await get_staff_store_ids(user['id'], Role.STORE_MANAGER, StoreType.RESTAURANT)
+    if not allowed:
+        return _forbidden()
+
     restaurant.is_open = not restaurant.is_open
     await restaurant.save()
     return {"message": "Restaurant open status toggled successfully", "restaurant_id": str(restaurant.id), "is_open": restaurant.is_open}

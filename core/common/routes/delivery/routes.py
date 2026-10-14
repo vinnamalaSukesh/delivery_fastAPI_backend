@@ -7,6 +7,7 @@ Matching/offer broadcast lives in core/services/celery_worker.py
 app calls directly.
 """
 
+import logging
 from datetime import datetime, timezone
 
 from bson import DBRef, ObjectId
@@ -17,13 +18,19 @@ from pymongo import ReturnDocument
 
 from ....services.auth_dependencies import require_role
 from ....services.http import *
-from ....services import geo_service, firebase_service
+from ....services import geo_service, firebase_service, maps_service
 from ...models.auth import DeliveryPartner, OnboardingStatus, Role
 from ...models.order import Order, OrderStatus, StatusUpdate
 from ...models.delivery_offer import DeliveryOffer, OfferOutcome
 from ...schemas.delivery import DeliveredConfirmPayload, LocationPingPayload, PartnerStatusUpdatePayload
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+# How close the rider must be to the restaurant to mark an order picked up.
+PICKUP_MAX_DISTANCE_M = 300
+# A location older than this is treated as missing (the check is skipped, not failed).
+PICKUP_LOCATION_MAX_AGE_S = 120
 
 
 async def _get_partner(user_id: PydanticObjectId):
@@ -76,6 +83,8 @@ async def get_active_order(
                 "address": drop.full_address if drop else None,
             },
             "stage": "out_for_delivery" if order.status == OrderStatus.OUT_FOR_DELIVERY else "assigned",
+            "contact_name": order.contact_name,
+            "contact_phone": order.contact_phone,
         }
     }
 
@@ -316,6 +325,30 @@ async def mark_picked_up(
             'STATUS_TRANSITION_INVALID',
             {'current_status': order.status.value},
         )
+
+    # The rider must be at the restaurant. A missing, stale or unreadable location
+    # skips the check (and is logged) so a GPS glitch can't block a real pickup.
+    restaurant = await order.restaurant.fetch()
+    last = await firebase_service.get_tracking_location(request.app.state.firebase_app, order_id)
+    age = None
+    try:
+        if last and last.get("lat") is not None and last.get("lng") is not None:
+            updated_at = datetime.fromisoformat(last["updated_at"].replace("Z", "+00:00"))
+            age = (datetime.now(timezone.utc) - updated_at).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        age = None
+    if age is not None and age <= PICKUP_LOCATION_MAX_AGE_S:
+        metres = maps_service.haversine_km(
+            (last["lat"], last["lng"]),
+            (restaurant.location_coordinates.lat, restaurant.location_coordinates.long),
+        ) * 1000
+        if metres > PICKUP_MAX_DISTANCE_M:
+            return BadRequestError(
+                f'You are {round(metres)} m from the restaurant. '
+                f'Get within {PICKUP_MAX_DISTANCE_M} m to mark pickup.'
+            )
+    else:
+        logger.warning(f"Pickup distance check skipped for order {order_id}: no recent rider location")
 
     now = datetime.now(timezone.utc)
     order.status = OrderStatus.OUT_FOR_DELIVERY

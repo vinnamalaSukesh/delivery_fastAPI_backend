@@ -85,7 +85,7 @@ class UpdateRestaurantSchema(BaseModel):
     state: Optional[str] = None
     pincode: Optional[str] = None
     google_maps_link: Optional[str] = None
-    location_coordinates: LocationCoordinates
+    location_coordinates: Optional[LocationCoordinates] = None
     contact_no: Optional[str] = None
     opening_time: Optional[str] = None
     closing_time: Optional[str] = None

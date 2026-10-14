@@ -101,6 +101,10 @@ class Order(Document):
     delivery_address: Optional[Link[Address]] = None
     pickup_time: Optional[datetime] = None
     otp: Optional[str] = None
+    # Who the rider calls/hands over to. Defaults to the buyer's phone at order time,
+    # but can be someone else (e.g. a gift). Only shown to the rider once they accept.
+    contact_name: Optional[str] = None
+    contact_phone: Optional[str] = None
     delivery_time: Optional[datetime] = None
     preparation_time: Optional[datetime] = None
     total_time: Optional[datetime] = None

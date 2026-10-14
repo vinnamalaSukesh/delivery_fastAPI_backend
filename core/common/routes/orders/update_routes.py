@@ -1,3 +1,4 @@
+import re
 from fastapi import APIRouter, Depends, Body
 from typing import Optional
 from pydantic import BaseModel
@@ -400,6 +401,13 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         for line in cart_lines
     ]
 
+    # Delivery contact: the number sent from checkout, else the buyer's own phone.
+    contact_phone = (order.contact_phone or '').strip()
+    if contact_phone and not re.fullmatch(r'\+?\d{7,15}', contact_phone):
+        return BadRequestError('Contact number must be a valid phone number.')
+    buyer = await User.get(PydanticObjectId(user['id']))
+    contact_phone = contact_phone or (buyer.phone if buyer else None)
+
     new_order = Order(
         user = DBRef('users', PydanticObjectId(user['id'])),
         restaurant = DBRef('restaurants', restaurant_id),
@@ -407,6 +415,8 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         delivery_address = DBRef('addresses', address_doc.id) if address_doc else None,
         pickup_time = order.pickup_time if order.order_type == OrderType.TAKE_AWAY else None,
         otp = str(random.randint(1000, 9999)),
+        contact_name = (order.contact_name or '').strip() or None,
+        contact_phone = contact_phone,
         items_price = server_items_price,
         tax_fee = order.tax_fee,
         delivery_fee = order.delivery_fee,

@@ -32,6 +32,30 @@ class CommissionHistory(BaseModel):
     updated_by: PydanticObjectId
     updated_at: datetime
 
+class ChangeRequestStatus(str, Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+class RestaurantChangeRequest(Document):
+    """A seller's edit to sensitive restaurant fields (name, address/pin, GST, FSSAI).
+    The live restaurant keeps its old values until an admin approves; at most one
+    pending request exists per restaurant (a newer edit merges into it)."""
+    restaurant_id: PydanticObjectId
+    requested_by: PydanticObjectId
+    changes: dict
+    status: ChangeRequestStatus = ChangeRequestStatus.PENDING
+    reviewed_by: Optional[PydanticObjectId] = None
+    reviewed_at: Optional[datetime] = None
+    remarks: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    class Settings:
+        name = "restaurant_change_requests"
+        indexes = [
+            IndexModel([("restaurant_id", ASCENDING), ("status", ASCENDING)]),
+        ]
+
 class Restaurant(Document, Store):
     cuisine_types: List[str]
     is_pure_veg: bool

@@ -69,6 +69,13 @@ async def update_tracking_status(app, order_id: str, status: str) -> None:
     await run_in_threadpool(lambda: _ref(app, f"/tracking/{order_id}/status").set(status))
 
 
+async def get_tracking_location(app, order_id: str) -> Optional[dict]:
+    """The partner's last location written by the rider app, or None."""
+    if app is None:
+        return None
+    return await run_in_threadpool(lambda: _ref(app, f"/tracking/{order_id}/location").get())
+
+
 async def cleanup_tracking_node(app, order_id: str) -> None:
     if app is None:
         return

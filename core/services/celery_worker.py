@@ -17,6 +17,9 @@ MAX_ROUNDS = 6  # ~2 minutes of cascading before giving up (logged only, per v1 
 ABANDON_AFTER_MINUTES = 20
 # True: reset the order to the pool and re-match. False: only record the outcome.
 RETURN_ABANDONED_TO_POOL = True
+# An accepted, not-yet-picked-up order whose partner has written no Firebase location for this
+# long counts as lost contact: the partner is unassigned and the order re-matched.
+LOST_CONTACT_AFTER_SECONDS = 120
 
 DEFAULT_BROKER_URL = "redis://localhost:6379/0"
 
@@ -91,6 +94,10 @@ celery_app.conf.beat_schedule = {
     "abandoned-delivery-check-every-2-min": {
         "task": "core.services.celery_worker.abandoned_delivery_check_task",
         "schedule": 120.0,
+    },
+    "lost-contact-check-every-30-sec": {
+        "task": "core.services.celery_worker.lost_contact_check_task",
+        "schedule": 30.0,
     },
 }
 celery_app.conf.timezone = 'UTC'
@@ -421,6 +428,117 @@ async def _abandoned_delivery_check():
             await order.save()
             await geo_service.mark_online(redis, str(partner_id))
             # Keep this partner out of the next offer round for the same order.
+            await geo_service.record_offered_partners(
+                redis, str(order.id), [str(partner_id)], ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
+            )
+            process_delivery_assignment_task.delay(str(order.id), round_number=0)
+    finally:
+        await redis.close()
+
+
+def _get_delivery_firebase_app(config):
+    """The "delivery" Firebase app, initialised from Config on first use in this worker process."""
+    import firebase_admin
+    try:
+        return firebase_admin.get_app("delivery")
+    except ValueError:
+        pass
+    if not (config.firebase_enabled and config.firebase_service_account_json and config.firebase_database_url):
+        return None
+    try:
+        import json as _json
+        from firebase_admin import credentials as _firebase_credentials
+        cred = _firebase_credentials.Certificate(_json.loads(config.firebase_service_account_json))
+        return firebase_admin.initialize_app(cred, {"databaseURL": config.firebase_database_url}, name="delivery")
+    except Exception as e:
+        logger.warning(f"Firebase not available in worker, skipping: {e}")
+        return None
+
+
+@celery_app.task(name="core.services.celery_worker.lost_contact_check_task")
+def lost_contact_check_task():
+    asyncio.run(_lost_contact_check())
+
+
+async def _lost_contact_check():
+    """Finds DRIVER_ASSIGNED orders (accepted, not yet picked up) whose partner has written no
+    Firebase tracking location for LOST_CONTACT_AFTER_SECONDS, unassigns that partner and
+    re-runs matching. Once picked up the food is with the partner, so those orders are left alone.
+    Redis `last_seen` is not used: a busy partner no longer pings Redis, only Firebase tracking."""
+    from ..database import init_db
+    from ..common.models.globals import Config
+    from ..common.models.order import Order, OrderStatus, StatusUpdate
+    from ..common.models.delivery_offer import DeliveryOffer, OfferOutcome
+    from ..common.models.delivery_partner import DeliveryPartner
+    from .redis_service import get_redis_service
+    from . import geo_service
+    from . import firebase_service
+
+    await init_db()
+    now = datetime.now(timezone.utc)
+    # Grace period: an order accepted moments ago can't be judged yet.
+    cutoff = now - timedelta(seconds=LOST_CONTACT_AFTER_SECONDS)
+    candidates = await Order.find(
+        Order.status == OrderStatus.DRIVER_ASSIGNED,
+        Order.updated_at < cutoff,
+        fetch_links=False,
+    ).to_list()
+    if not candidates:
+        return
+
+    config = await Config.get_instance()
+    firebase_app = _get_delivery_firebase_app(config)
+    if firebase_app is None:
+        return  # can't tell whether partners are reachable; don't unassign blindly
+    redis = get_redis_service(config).create_client()
+    try:
+        for order in candidates:
+            if not order.delivery_partner:
+                continue
+            try:
+                loc = await firebase_service.get_tracking_location(firebase_app, str(order.id))
+            except Exception as e:
+                logger.warning(f"Lost-contact check: could not read tracking for order {order.id}: {e}")
+                continue
+            last_ts = None
+            try:
+                if loc and loc.get("updated_at"):
+                    last_ts = datetime.fromisoformat(loc["updated_at"].replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                pass
+            # No location written since accepting -> measure from the accept time.
+            if last_ts is None:
+                last_ts = order.updated_at if order.updated_at.tzinfo else order.updated_at.replace(tzinfo=timezone.utc)
+            if (now - last_ts).total_seconds() <= LOST_CONTACT_AFTER_SECONDS:
+                continue
+
+            partner_doc = await DeliveryPartner.get(order.delivery_partner.ref.id)
+            if not partner_doc:
+                continue
+            partner_id = partner_doc.user.ref.id
+
+            # Re-read so a pickup/cancel that raced with this check isn't overwritten.
+            fresh = await Order.get(order.id, fetch_links=False)
+            if not fresh or fresh.status != OrderStatus.DRIVER_ASSIGNED or not fresh.delivery_partner:
+                continue
+
+            await DeliveryOffer.find(
+                DeliveryOffer.order_id == order.id,
+                DeliveryOffer.partner_id == partner_id,
+                DeliveryOffer.outcome == OfferOutcome.ACCEPTED,
+            ).update({"$set": {"outcome": OfferOutcome.LOST_CONTACT.value, "responded_at": now}})
+            logger.warning(f"Order {order.id}: partner {partner_id} sent no location for "
+                           f"{LOST_CONTACT_AFTER_SECONDS}s, unassigning")
+
+            fresh.status = OrderStatus.READY_FOR_PICKUP
+            fresh.delivery_partner = None
+            fresh.updated_at = now
+            fresh.update_status.append(StatusUpdate(status=OrderStatus.READY_FOR_PICKUP, timestamp=now))
+            await fresh.save()
+            # The old partner's tracking node would collide with the next partner's init.
+            await firebase_service.cleanup_tracking_node(firebase_app, str(order.id))
+            # Unreachable, so not back in the pool; their next heartbeat marks them online again.
+            await geo_service.mark_offline(redis, str(partner_id))
             await geo_service.record_offered_partners(
                 redis, str(order.id), [str(partner_id)], ttl_seconds=OFFER_TIMEOUT_SECONDS * (MAX_ROUNDS + 1)
             )

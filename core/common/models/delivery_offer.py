@@ -12,6 +12,7 @@ class OfferOutcome(str, Enum):
     EXPIRED = "expired"  # no reply in time, or another partner accepted first
     CANCELLED_AFTER_ACCEPT = "cancelled_after_accept"  # accepted, then used the cancel endpoint
     ABANDONED_AFTER_ACCEPT = "abandoned_after_accept"  # accepted, then never picked up in time
+    LOST_CONTACT = "lost_contact"  # accepted, then no location written for too long
     COMPLETED = "completed"
 
 

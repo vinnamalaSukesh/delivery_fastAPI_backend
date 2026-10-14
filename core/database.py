@@ -21,7 +21,7 @@ logger = getLogger(__name__)
 
 client = None
 MODELS = [User, Config, Region, BankDetails, Address,
-         Restaurant, StaffRoles, DeliveryPartner,
+         Restaurant, RestaurantChangeRequest, StaffRoles, DeliveryPartner,
          GlobalMenu, MenuCategories, MenuItem, GlobalCatalog,
          Cart, Order, TableReservation, PaymentTransaction, Review, ItemRating,
          Coupon, GiftCard, Transaction, Wallet, AuditLog, DeliveryOffer

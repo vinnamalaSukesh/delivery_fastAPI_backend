@@ -31,5 +31,7 @@ class OrderCreate(BaseModel):
     final_price: float
 
     address_id: Optional[str] = None
+    contact_name: Optional[str] = None
+    contact_phone: Optional[str] = None
     pickup_time: Optional[str] = None
     instructions: Optional[str] = None

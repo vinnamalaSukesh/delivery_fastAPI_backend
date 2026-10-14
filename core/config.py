@@ -5,7 +5,9 @@ class Settings(BaseSettings):
     # App Configuration
     debug: bool = True
     is_production: bool = False
-    
+    # When set, every OTP is this value instead of random. For environments without an SMS provider.
+    static_otp: Optional[str] = None
+
     # Database Configuration
     database_url: str
     database_name: str

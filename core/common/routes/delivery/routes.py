@@ -263,7 +263,6 @@ async def cancel_accepted_delivery(
         "status": "ready_for_pickup",
     }
 
-
 @router.post('/orders/{order_id}/reject')
 async def reject_offer(
     order_id: str,

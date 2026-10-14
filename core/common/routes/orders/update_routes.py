@@ -370,6 +370,12 @@ async def create_order(user: User = Depends(getCurrentUserId), order: OrderCreat
         address_doc = await AddressDoc.get_active(PydanticObjectId(order.address_id))
         if address_doc is None or address_doc.user.ref.id != PydanticObjectId(user['id']):
             return NotFoundError('Delivery address not found. Please choose another address.')
+        if address_doc.location.lat == 0 and address_doc.location.long == 0:
+            return ValidationMismatchError(
+                'This address has no exact location. Please re-add it and mark the spot on the map.',
+                'ADDRESS_LOCATION_MISSING',
+                {'address_id': str(address_doc.id)},
+            )
 
     # Determine order status based on payment method
     is_cod = order.payment_method.lower() == 'cod' or order.payment_method.lower() == 'cash'
